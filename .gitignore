@@ -14,6 +14,5 @@ node_modules/
 .env.*
 .claude/
 
-# Self-contained desktop CLI build output
-/desktop/runtime/
-/desktop/.pyinstaller/
+# the binary built at the root
+/freeflight

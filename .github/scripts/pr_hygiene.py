@@ -8,10 +8,10 @@ import urllib.request
 from pathlib import PurePosixPath
 
 MARKER = "<!-- freeflight-pr-hygiene -->"
-VISUAL_FILES = {"src/freeflight/tui.py", "src/freeflight/ui.py", "src/freeflight/export.py"}
-VISUAL_PREFIXES = ("src/freeflight/web/", "desktop/")
+VISUAL_FILES = {"internal/session/export.go"}
+VISUAL_PREFIXES = ("internal/tui/", "internal/ui/")
 VISUAL_DOC_SUFFIXES = {".md", ".txt", ".json"}
-CORE_FILES = {"src/freeflight/prompt.md", "src/freeflight/integrations/harbor.py"}
+CORE_FILES = {"internal/assets/prompt.md"}
 VISUAL_EVIDENCE_RE = re.compile(
     r"!\[|<img\b|user-attachments/assets/|\.(?:png|jpe?g|gif|webp|mp4|mov|webm)\b|```",
     re.IGNORECASE,
@@ -27,7 +27,7 @@ def is_visual_file(path: str) -> bool:
 
 
 def is_core_file(path: str) -> bool:
-    return path in CORE_FILES or path.startswith("src/freeflight/runtime/")
+    return path in CORE_FILES or path.startswith("internal/agent/")
 
 
 def has_visual_evidence(body: str) -> bool:
@@ -51,10 +51,9 @@ def evaluate_pr(changed_files: list[str], body: str, head_ref: str) -> list[str]
     core = [path for path in changed_files if is_core_file(path)]
     if core:
         notes.append(
-            "**Model-facing / runtime core:** This PR touches benchmark-sensitive or Python 3.9 stdlib runtime files "
+            "**Model-facing / runtime core:** This PR touches the agent loop or what the model sees "
             f"(`{', '.join(core[:4])}`{' ...' if len(core) > 4 else ''}). "
-            "Please make sure Python 3.9 stdlib imports still pass and attach benchmark evidence if model-visible "
-            "behaviour changed."
+            "Please attach benchmark evidence if model-visible behaviour changed."
         )
     return notes
 

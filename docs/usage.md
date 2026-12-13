@@ -18,13 +18,12 @@ freeflight --provider anthropic        # Claude through the Anthropic API (ANTHR
 freeflight --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
 freeflight models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
 freeflight skills           # the skills a session here is told about
-freeflight acp              # ACP v1 over stdio for editors and other clients (see acp.md)
 freeflight mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
 freeflight sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
-freeflight stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
+freeflight stats            # token use of Freeflight sessions over the last 7 days (--by-model)
 freeflight doctor           # offline environment and security self-check (no API calls)
 freeflight gc               # reclaim disk space under ~/.freeflight (--days 30, --dry-run)
-freeflight update           # upgrade with whichever tool installed Freeflight
+freeflight update           # where this binary runs from (rebuild it from the checkout to update)
 ```
 
 Without a ChatGPT sign-in, the OpenAI API key is used: `OPENAI_API_KEY`, or the one saved with

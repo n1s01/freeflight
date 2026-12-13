@@ -25,13 +25,9 @@ boundary around Freeflight, and inside it every decision is the model's.
 - **Local files.** `~/.freeflight` is private to you (mode 0700). Credentials (the sign-in and saved API keys) are
   stored in `~/.freeflight/auth.json` (mode 0600). Commands run as you, so they can read it too. Sessions in `~/.freeflight/sessions/` are plain text and contain
   everything the model saw, including any secret a command printed.
-- **MCP servers are yours.** They come from your own `config.json` or, in ACP sessions, from the connected client,
-  never automatically from a repository. A call runs with your permissions like any other command. Client-supplied
-  MCP connection details remain session-local; tool results can still contain secrets and become part of history.
-- **ACP clients are trusted local applications.** `freeflight acp` accepts commands and session MCP servers from the
-  client that started it. It adds no sandbox and does not use ACP permission prompts or a client's filesystem and
-  terminal tools. Client-injected stdio MCP servers execute as you; an editor's approval UI is not a boundary around
-  Freeflight commands. See [acp.md](acp.md) for the supported capabilities and connection lifetime.
+- **MCP servers are yours.** They come from your own `config.json`, never automatically from a repository. A call
+  runs with your permissions like any other command; tool results can still contain secrets and become part of
+  history.
 - **No telemetry.** Freeflight sends no analytics or usage reports. Beyond the model service you configure and the MCP
   servers you add, the only external requests are:
   - `freeflight models --sync`, when you run it, reads `model_catalog_url` (default `https://models.dev/api.json`; set it
