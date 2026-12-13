@@ -100,10 +100,11 @@ sharing.
 | `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
 | `/mouse` | leave selection and scrolling to the terminal, or take them back (`mouse` in config) |
 | `/export` | save the session as a self-contained web page |
-| `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
+| `/status` | model, credentials, context, token use, MCP servers and skills |
+| `/usage` | OpenCode Go: the 5-hour, weekly and monthly allowance and, with a sign-in, spend against the workspace's budgets; ChatGPT: the usage page |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
 | `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
-| `/connect`, `/login` | connect ChatGPT or paste an OpenCode Go key (typed unseen) |
+| `/connect`, `/login` | connect ChatGPT, sign in to your OpenCode account, or paste an OpenCode Go key (typed unseen) |
 | `/logout` | disconnect a provider |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 

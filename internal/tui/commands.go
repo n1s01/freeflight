@@ -21,6 +21,7 @@ import (
 	"github.com/n1s01/freeflight/internal/fsx"
 	"github.com/n1s01/freeflight/internal/jx"
 	"github.com/n1s01/freeflight/internal/mcp"
+	"github.com/n1s01/freeflight/internal/opencode"
 	"github.com/n1s01/freeflight/internal/session"
 	"github.com/n1s01/freeflight/internal/snapshots"
 	"github.com/n1s01/freeflight/internal/ui"
@@ -39,7 +40,8 @@ var commandList = []cmdInfo{
 	{"/resume", "Resume an earlier conversation in this folder"},
 	{"/rewind", "Put the files back as they were before your last message (also /undo)"},
 	{"/diff", "File changes since your last message (/diff all, /diff PATH)"},
-	{"/cost", "Tokens and cost of this session (also /usage)"},
+	{"/cost", "Tokens and cost of this session"},
+	{"/usage", "Plan limits and spend: OpenCode Go allowance and budgets, or the ChatGPT usage page"},
 	{"/status", "Model, provider, credentials and session"},
 	{"/copy", "Copy the last reply (/copy 2: the one before; /copy code: its code block)"},
 	{"/export", "Save this conversation as a web page (or Markdown: /export notes.md)"},
@@ -49,7 +51,7 @@ var commandList = []cmdInfo{
 	{"/memory", "Edit AGENTS.md: this project's or your own"},
 	{"/mcp", "Your MCP servers"},
 	{"/skills", "The skills a session here is told about"},
-	{"/login", "Connect a provider: your ChatGPT plan or an OpenCode Go key"},
+	{"/login", "Connect a provider: your ChatGPT plan or your OpenCode account"},
 	{"/logout", "Disconnect a provider"},
 	{"/config", "Open ~/.freeflight/config.json in $EDITOR"},
 	{"/doctor", "Check the installation (no API calls)"},
@@ -61,10 +63,10 @@ var commandList = []cmdInfo{
 
 // the words other tools use for these, so that habit does not end in "unknown command"; not in the menu
 var aliases = map[string]string{"/quit": "/exit", "/new": "/clear", "/branch": "/fork", "/undo": "/rewind",
-	"/usage": "/cost", "/connect": "/login", "/stats": "/cost"}
+	"/connect": "/login", "/stats": "/cost"}
 
-var busyOK = map[string]bool{"/help": true, "/status": true, "/cost": true, "/thinking": true, "/theme": true,
-	"/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true, "/mouse": true}
+var busyOK = map[string]bool{"/help": true, "/status": true, "/cost": true, "/usage": true, "/thinking": true,
+	"/theme": true, "/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true, "/mouse": true}
 
 func commandInfo(name string) (cmdInfo, bool) {
 	for _, c := range commandList {
@@ -180,6 +182,22 @@ func (m *model) command(name, arg string) tea.Cmd {
 			rows = append(rows, [2]string{"Plan usage", auth.UsageURL})
 		}
 		m.info(table(s, rows))
+	case "/usage":
+		if session.ServiceOf(m.a.Cfg) != session.OpenCode {
+			if m.a.Meta.Auth == "chatgpt" || session.ServiceOf(m.a.Cfg) == session.ChatGPT {
+				m.info(table(s, [][2]string{{"ChatGPT plan", auth.UsageURL}}))
+			} else {
+				m.notice("This provider reports no plan usage; /cost shows this session's.", "dim")
+			}
+			return nil
+		}
+		return func() tea.Msg {
+			u, err := opencode.FetchUsage()
+			if err != nil {
+				return usageMsg{err: err}
+			}
+			return usageMsg{rows: u.Rows(time.Now())}
+		}
 	case "/context":
 		m.info(m.contextView())
 	case "/compact":
@@ -313,10 +331,12 @@ func (m *model) command(name, arg string) tea.Cmd {
 		service := arg
 		if service == "" {
 			rows := [][2]string{{"ChatGPT", "sign in with your ChatGPT plan"},
-				{"OpenCode Go", "paste an OpenCode Go key"}}
+				{"OpenCode", "sign in with your OpenCode account"},
+				{"OpenCode Go key", "paste an OpenCode Go key instead"}}
 			m.picker = newPicker("Connect a provider", "", rows, false)
 			m.picker.onPick = func(i int) tea.Cmd {
-				return m.selfCommand("sign-in", "login", []string{session.ChatGPT, session.OpenCode}[i])
+				args := [][]string{{session.ChatGPT}, {session.OpenCode}, {session.OpenCode, "--key"}}[i]
+				return m.selfCommand("sign-in", append([]string{"login"}, args...)...)
 			}
 			return nil
 		}

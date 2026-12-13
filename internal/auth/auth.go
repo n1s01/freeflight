@@ -172,15 +172,50 @@ func PostForm(u string, fields map[string]string, timeout time.Duration) (map[st
 	return out, nil
 }
 
+// PostJSON posts body as JSON and decodes the JSON answer.
+func PostJSON(u string, body map[string]any, timeout time.Duration) (map[string]any, error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest("POST", u, strings.NewReader(string(data)))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	raw, err := do(req, timeout)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	if strings.TrimSpace(string(raw)) == "" {
+		return out, nil
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GetJSON fetches and decodes a JSON document, with a bearer token when one is given.
 func GetJSON(u, token string, timeout time.Duration) (any, error) {
+	h := map[string]string{}
+	if token != "" {
+		h["Authorization"] = "Bearer " + token
+	}
+	return GetJSONWith(u, h, timeout)
+}
+
+// GetJSONWith fetches and decodes a JSON document, sending headers.
+func GetJSONWith(u string, headers map[string]string, timeout time.Duration) (any, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	raw, err := do(req, timeout)
 	if err != nil {
@@ -269,6 +304,20 @@ func (s *Store) APIKeys() map[string]string {
 		}
 	}
 	return out
+}
+
+// Update changes auth.json under its lock, so two processes refreshing a token do not lose each other's write.
+func (s *Store) Update(change func(data map[string]any) error) error {
+	lock, err := fsx.LockFile(filepath.Join(s.Root, "auth.lock"))
+	if err != nil {
+		return err
+	}
+	defer lock.Unlock()
+	data := s.Load()
+	if err := change(data); err != nil {
+		return err
+	}
+	return s.Save(data)
 }
 
 // SetAPIKey saves a key under name, or removes it with "". Returns whether anything changed.

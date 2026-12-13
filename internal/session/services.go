@@ -42,7 +42,7 @@ func Connected() []string {
 	if auth.NewStore().HasLogin() {
 		found = append(found, ChatGPT)
 	}
-	if auth.APIKey(opencode.KeyEnv) != "" {
+	if opencode.Connected() {
 		found = append(found, OpenCode)
 	}
 	return found
@@ -243,15 +243,16 @@ func Search(query string, listed []Model) []int {
 func CredentialsProblem(cfg M) string {
 	switch ServiceOf(cfg) {
 	case OpenCode:
-		if auth.APIKey(opencode.KeyEnv) != "" {
+		if opencode.Connected() {
 			return ""
 		}
-		return fmt.Sprintf("No OpenCode Go key. Run `freeflight login opencode`, or set %s.", opencode.KeyEnv)
+		return fmt.Sprintf("OpenCode Go is not connected. Run `freeflight login opencode`, or set %s.",
+			opencode.KeyEnv)
 	case ChatGPT:
 		if !auth.NewStore().HasLogin() {
 			return "Not signed in. One of these sets Freeflight up:\n" +
 				"  freeflight login             sign in with ChatGPT (uses your Plus or Pro plan)\n" +
-				"  freeflight login opencode    paste your OpenCode Go key"
+				"  freeflight login opencode    sign in with your OpenCode account"
 		}
 	}
 	return ""

@@ -14,6 +14,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/n1s01/freeflight/internal/opencode"
 	"github.com/n1s01/freeflight/internal/session"
 	"github.com/n1s01/freeflight/internal/ui"
 )
@@ -196,5 +197,27 @@ func TestStablePrefixKeepsOpenFences(t *testing.T) {
 	text := "para one\n\n```go\nx := 1\n\ny := 2\n"
 	if got := stablePrefix(text); got != len("para one\n\n") {
 		t.Fatalf("cut at %d", got)
+	}
+}
+
+func TestUsageShowsTheOpenCodeAllowance(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/go/v1/usage" || r.Header.Get("Authorization") != "Bearer k" {
+			http.Error(w, "{}", 404)
+			return
+		}
+		_, _ = io.WriteString(w, `{"usage":{"rolling":{"status":"ok","percent":42,"resetsAt":"2099-01-01T00:00:00Z"},`+
+			`"weekly":{"status":"ok","percent":3,"resetsAt":"2099-01-01T00:00:00Z"},`+
+			`"monthly":{"status":"ok","percent":1,"resetsAt":"2099-01-01T00:00:00Z"}}}`)
+	}))
+	defer srv.Close()
+	m := newTestModel(t)
+	t.Setenv("FREEFLIGHT_OPENCODE_BASE", srv.URL+"/go")
+	t.Setenv(opencode.KeyEnv, "k")
+	m.a.Cfg["auth"] = opencode.Auth
+	run(t, m, "/usage")
+	text := strings.Join(screen(m), "\n")
+	if !strings.Contains(text, "5-hour") || !strings.Contains(text, "42% used") {
+		t.Fatalf("screen:\n%s", text)
 	}
 }

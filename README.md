@@ -15,7 +15,7 @@ own scrollback, and only the live part (the reply being written, the running com
 ```bash
 go build -o freeflight ./cmd/freeflight
 ./freeflight login             # your ChatGPT plan
-./freeflight login opencode    # or paste an OpenCode Go key
+./freeflight login opencode    # or sign in to OpenCode (--key: paste an OpenCode Go key)
 ./freeflight
 ```
 

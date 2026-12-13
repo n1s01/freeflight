@@ -21,7 +21,8 @@ GitHub CI.
 - `cmd/freeflight/`: the entry point.
 - `internal/agent/`: the agent loop, the three provider APIs (Responses, Chat Completions, Anthropic Messages) and the
   conversions between them, retries, compaction, the call trace, `meta.json`.
-- `internal/auth/`, `internal/opencode/`: the ChatGPT sign-in and the OpenCode Go key and models.
+- `internal/auth/`, `internal/opencode/`: the ChatGPT sign-in, the OpenCode account sign-in or Go key,
+  its usage and spend, and its models.
 - `internal/session/`: session directories, settings, the two providers' models and the search, the first message's
   context block, skills, user commands, hooks, exports.
 - `internal/snapshots/`: the per-turn snapshots of the working directory behind `/undo` and `/diff`.

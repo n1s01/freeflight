@@ -76,13 +76,37 @@ func connectedNow(service string, def bool) {
 
 func cmdLogin(args []string) int {
 	o, ok := parsed(args, map[string]bool{"--default": false, "--no-browser": false, "--new-account": false,
-		"--port": true})
+		"--port": true, "--key": false})
 	if !ok {
 		return 2
 	}
 	service, ok := serviceArg(o, session.ChatGPT)
 	if !ok {
 		return 2
+	}
+	if service == session.OpenCode && !o.has("--key") {
+		open := auth.OpenURL
+		if o.has("--no-browser") {
+			open = nil
+		}
+		acct, err := opencode.SignIn(func(page, code string) {
+			fmt.Printf("Open %s\nand confirm the code %s.\nWaiting for the confirmation…\n", page, code)
+		}, open)
+		if err != nil {
+			errf("Sign-in failed: %v", err)
+			return 1
+		}
+		who := jx.Str(acct, "email")
+		if org := jx.Str(acct, "org_name"); org != "" {
+			who += " (" + org + ")"
+		}
+		fmt.Printf("Signed in to OpenCode as %s.\n", who)
+		if os.Getenv(opencode.KeyEnv) != "" {
+			fmt.Printf("%s is set, and a key in the environment is used before the sign-in.\n", opencode.KeyEnv)
+		}
+		printUsage()
+		connectedNow(session.OpenCode, o.has("--default"))
+		return 0
 	}
 	if service == session.OpenCode {
 		var key string
@@ -171,10 +195,17 @@ func cmdLogout(args []string) int {
 	}
 	store := auth.NewStore()
 	if service == session.OpenCode {
-		if changed, _ := store.SetAPIKey(opencode.KeyEnv, ""); changed {
+		signedIn := opencode.SignOut()
+		keyed, _ := store.SetAPIKey(opencode.KeyEnv, "")
+		switch {
+		case signedIn && keyed:
+			fmt.Println("Signed out of OpenCode and removed the saved OpenCode Go key.")
+		case signedIn:
+			fmt.Println("Signed out of OpenCode.")
+		case keyed:
 			fmt.Println("Removed the saved OpenCode Go key.")
-		} else {
-			fmt.Println("No saved OpenCode Go key.")
+		default:
+			fmt.Println("Not connected to OpenCode.")
 		}
 		return 0
 	}
@@ -188,6 +219,18 @@ func cmdLogout(args []string) int {
 		fmt.Println("Signed out of ChatGPT here; revocation was not confirmed.")
 	}
 	return 0
+}
+
+// printUsage shows OpenCode Go's allowance and spend, indented under the connection line.
+func printUsage() {
+	u, err := opencode.FetchUsage()
+	if err != nil {
+		fmt.Printf("  usage unavailable: %v\n", err)
+		return
+	}
+	for _, r := range u.Rows(time.Now()) {
+		fmt.Printf("  %-12s %s\n", r[0]+":", r[1])
+	}
 }
 
 func cmdStatus(args []string) int {
@@ -207,12 +250,22 @@ func cmdStatus(args []string) int {
 	} else {
 		fmt.Println("ChatGPT: not connected (`freeflight login`).")
 	}
+	if acct := opencode.Account(); acct != nil {
+		who := jx.Str(acct, "email")
+		if org := jx.Str(acct, "org_name"); org != "" {
+			who += " (" + org + ")"
+		}
+		fmt.Println("OpenCode: signed in as " + who)
+	}
 	if auth.APIKey(opencode.KeyEnv) != "" {
 		where := "saved"
 		if os.Getenv(opencode.KeyEnv) != "" {
 			where = "in the environment"
 		}
 		fmt.Println("OpenCode Go: key " + where)
+	}
+	if opencode.Connected() {
+		printUsage()
 	} else {
 		fmt.Println("OpenCode Go: not connected (`freeflight login opencode`).")
 	}

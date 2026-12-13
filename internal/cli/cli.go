@@ -44,9 +44,10 @@ var commands map[string]command
 
 func init() {
 	commands = map[string]command{
-		"login":    {"connect a provider: `login` for your ChatGPT plan, `login opencode` for an OpenCode Go key", cmdLogin},
+		"login": {"connect a provider: `login` for your ChatGPT plan, `login opencode` for your OpenCode account " +
+			"(`--key` to paste a key)", cmdLogin},
 		"logout":   {"disconnect a provider", cmdLogout},
-		"status":   {"show the sign-in and which API keys are there", cmdStatus},
+		"status":   {"show the sign-ins, the API keys and OpenCode Go usage and spend", cmdStatus},
 		"models":   {"list and search the connected providers' models, or sync pricing", cmdModels},
 		"sessions": {"list, export or delete sessions", cmdSessions},
 		"trace":    {"what each model call of a session was sent and got back", cmdTrace},

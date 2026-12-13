@@ -113,7 +113,11 @@ func opencodeHeaders(a *Agent, cfg M) map[string]string {
 	if jx.Str(cfg, "auth") != opencode.Auth {
 		return nil
 	}
-	return opencode.Headers(a.Meta.SessionID, UserAgent)
+	h := opencode.Headers(a.Meta.SessionID, UserAgent)
+	if a.opencodeOrg != "" {
+		h[opencode.OrgHeader] = a.opencodeOrg
+	}
+	return h
 }
 
 func responseTimeout(cfg M) time.Duration {

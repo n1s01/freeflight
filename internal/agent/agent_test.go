@@ -11,6 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/n1s01/freeflight/internal/auth"
+	"github.com/n1s01/freeflight/internal/opencode"
 )
 
 // fakeAPI scripts a model API: each request gets the next reply; requests are kept for the test to inspect.
@@ -308,5 +312,52 @@ func TestCompactSummarizesWhenAsked(t *testing.T) {
 	first, _ := json.Marshal(a.Items[0])
 	if !strings.Contains(string(first), "SUMMARY OF EARLIER WORK") || len(a.Items) >= 8 {
 		t.Fatalf("items %d, first %s", len(a.Items), first[:200])
+	}
+}
+
+func TestOpenCodeSignInSignsRequestsAndRefreshesAfter401(t *testing.T) {
+	var mu sync.Mutex
+	var seen []http.Header
+	refreshed := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/console/auth/device/token":
+			refreshed = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"access_token":"fresh","refresh_token":"r2","expires_in":3600}`)
+		case "/inference/go/openai/v1/responses":
+			seen = append(seen, r.Header.Clone())
+			if r.Header.Get("Authorization") != "Bearer fresh" {
+				http.Error(w, `{"error":{"message":"expired token"}}`, 401)
+				return
+			}
+			responsesText("signed")(w)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("FREEFLIGHT_OPENCODE_BASE", srv.URL+"/inference/go")
+	t.Setenv("FREEFLIGHT_OPENCODE_CONSOLE", srv.URL+"/console")
+	t.Setenv(opencode.KeyEnv, "")
+	a := newTestAgent(t, M{"api_base": srv.URL + "/inference/go/openai/v1", "provider": Responses,
+		"auth": opencode.Auth})
+	err := auth.NewStore().Update(func(d map[string]any) error {
+		d["opencode"] = map[string]any{"access": "stale", "refresh": "r1", "server": srv.URL + "/console",
+			"expires": float64(time.Now().Add(time.Hour).Unix()), "org_id": "org-9"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, reply, err := a.Submit("hi", nil)
+	if err != nil || status != "replied" || reply != "signed" {
+		t.Fatalf("got %q %q %v", status, reply, err)
+	}
+	if !refreshed || len(seen) != 2 || seen[1].Get(opencode.OrgHeader) != "org-9" ||
+		seen[1].Get("x-opencode-session") == "" || a.Meta.Auth != "signin" {
+		t.Fatalf("refreshed %v, requests %v, auth %q", refreshed, seen, a.Meta.Auth)
 	}
 }

@@ -99,9 +99,11 @@ type Agent struct {
 	LogToStderr    bool
 	LoginHint      string // how the person signs in again where they are
 	compactAsked   bool
-	ToolsGate      chan struct{} // closed once the files' snapshot is taken; no command runs before it
-	Steerable      bool          // set by an interface someone types into (see the Responses provider)
-	RequestEnds    []int         // message counts of the last requests (Claude cache points)
+	// the workspace of an OpenCode sign-in, for the request about to be sent
+	opencodeOrg string
+	ToolsGate   chan struct{} // closed once the files' snapshot is taken; no command runs before it
+	Steerable   bool          // set by an interface someone types into (see the Responses provider)
+	RequestEnds []int         // message counts of the last requests (Claude cache points)
 
 	transcriptSHA      string
 	savedLen           int
@@ -689,17 +691,22 @@ func PlanSigns(cfg M) bool {
 	return auth.NewStore().HasLogin()
 }
 
-// credentials: the secret for the next call and which credential it is: "chatgpt", "api_key" or "none".
+// credentials: the secret for the next call and which credential it is: "chatgpt", "api_key", "signin" (the
+// OpenCode account) or "none".
 func (a *Agent) credentials(forceRefresh bool) (string, string, error) {
 	mode := cfgStr(a.Cfg, "auth", "auto")
 	if mode == opencode.Auth {
-		// the subscription's key only goes to the subscription's own address
-		if opencode.Owns(jx.Str(a.Cfg, "api_base")) {
-			if key := auth.APIKey(opencode.KeyEnv); key != "" {
-				return key, "api_key", nil
-			}
+		a.opencodeOrg = ""
+		// the subscription's key or sign-in only goes to the subscription's own address
+		if !opencode.Owns(jx.Str(a.Cfg, "api_base")) {
+			return "", "none", nil
 		}
-		return "", "none", nil
+		c, err := opencode.Credential(forceRefresh)
+		if err != nil || c.Kind == "" {
+			return "", "none", err
+		}
+		a.opencodeOrg = c.Org
+		return c.Token, c.Kind, nil
 	}
 	if PlanSigns(a.Cfg) {
 		tok, err := auth.NewStore().AccessToken(forceRefresh)
@@ -943,7 +950,12 @@ func (a *Agent) FailureText(e *ModelError) string {
 	case s == 0:
 		return fmt.Sprintf("No answer from %s%s: %s", host, retried, detail)
 	case s == 401 && jx.Str(a.Cfg, "auth") == opencode.Auth:
-		return fmt.Sprintf("OpenCode Go did not accept the key (HTTP 401): %s Run `freeflight login opencode`.", detail)
+		what := "key"
+		if a.Meta.Auth == "signin" {
+			what = "sign-in"
+		}
+		return fmt.Sprintf("OpenCode Go did not accept the %s (HTTP 401): %s Run `freeflight login opencode`.", what,
+			detail)
 	case s == 401:
 		if !chatgpt && env == "" {
 			return fmt.Sprintf("%s asked for an API key and none was sent (HTTP 401): %s Name the variable that holds "+
@@ -1034,7 +1046,7 @@ func (a *Agent) callModel() (M, error) {
 		case errors.As(err, &he):
 			me := newModelError(he.Status, he.Body)
 			last = me
-			if he.Status == 401 && kind == "chatgpt" && !refreshed {
+			if he.Status == 401 && (kind == "chatgpt" || kind == "signin") && !refreshed {
 				refreshed, forceRefresh = true, true
 				continue
 			}

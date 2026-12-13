@@ -47,7 +47,7 @@ func DefaultConfig() map[string]any {
 			"provider":    "openai-responses | anthropic | openai-chat: the API, and the native format of transcript.json",
 			"api_key_env": "environment variable holding the API key; unset = no key (e.g. behind a proxy)",
 			"auth": "auto | chatgpt | opencode | api_key | none: chatgpt uses the sign-in (`freeflight login`), " +
-				"opencode the OpenCode Go key, sent only to OpenCode",
+				"opencode the OpenCode account sign-in or Go key, sent only to OpenCode",
 			"stream": "stream responses as server-sent events; always on with a ChatGPT sign-in, which requires it",
 			"prompt_cache_key": "send the session ID as prompt_cache_key and as the session_id header, so the " +
 				"provider routes every turn of the session to the same prompt cache",

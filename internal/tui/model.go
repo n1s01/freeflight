@@ -71,6 +71,10 @@ type (
 		err  error
 	}
 	outputMsg struct{ what, text string }
+	usageMsg  struct {
+		rows [][2]string
+		err  error
+	}
 	submitMsg string
 )
 
@@ -347,6 +351,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case outputMsg:
 		m.info(m.s.Dim.Render(strings.TrimRight(msg.text, "\n")))
+		return m, nil
+	case usageMsg:
+		if msg.err != nil {
+			m.notice("Usage is unavailable: "+msg.err.Error(), "err")
+		} else {
+			m.info(table(m.s, msg.rows))
+		}
 		return m, nil
 	case execMsg:
 		if msg.err != nil {
