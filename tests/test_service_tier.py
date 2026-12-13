@@ -8,7 +8,7 @@ import pytest
 
 from fake_ws import FakeResponsesWS
 from fakes import FakeResponses, load_runtime, make_session, meta, say, send_json
-from freehand.runtime import providers
+from freeflight.runtime import providers
 from test_provider_conformance import _dummy_agent
 from test_runtime import serve
 

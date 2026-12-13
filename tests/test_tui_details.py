@@ -10,8 +10,8 @@ from rich.console import Console
 from rich.text import Text
 
 from fakes import FakeResponses, call, say
-from freehand import session, tui, ui
-from freehand.inputs import FileIndex
+from freeflight import session, tui, ui
+from freeflight.inputs import FileIndex
 from repl_driver import Driver, wait_until
 
 

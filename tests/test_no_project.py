@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 
 
-from freehand import session
-from freehand.control import Controller
+from freeflight import session
+from freeflight.control import Controller
 
 
 def record(d, text, when=1):

@@ -9,8 +9,8 @@ import pytest
 from fake_providers import FakeAnthropic, FakeChat, text, tool_use
 from fakes import FakeResponses, call, say
 from repl_driver import wait_until
-from freehand import suggestions
-from freehand.runtime.agent import Agent
+from freeflight import suggestions
+from freeflight.runtime.agent import Agent
 
 
 def finished(manager):

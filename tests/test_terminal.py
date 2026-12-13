@@ -23,7 +23,7 @@ from rich.text import Text
 from fakes import FakeResponses, call, say
 from repl_driver import Driver, wait_until
 from test_mcp import STDIO_SERVER
-from freehand import brand, meter, session, style, tui, ui
+from freeflight import brand, meter, session, style, tui, ui
 
 DARK, LIGHT = style.PALETTES["dark"], style.PALETTES["light"]
 GROUND = {"dark": "#0B0B0C", "light": "#F5F5F2"}                  # the logo kit's ink and paper
@@ -110,7 +110,7 @@ def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatc
     lines = buf.getvalue().splitlines()
     assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= 80 for line in lines)
     assert all(mark in line for mark, line in zip(brand.MARK, lines))            # the f, a row each
-    assert "Freehand  v" in lines[1] and lines[2].endswith("Give the model a freehand!")
+    assert "Freeflight  v" in lines[1] and lines[2].endswith("Let the model fly free!")
     assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
     assert all(len(a) == len(b) and all((x == " ") == (y == " ") for x, y in zip(a, b))
                for a, b in zip(brand.MARK, brand.ALONG))                         # a place on the stroke for each cell
@@ -125,7 +125,7 @@ def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatc
     app.print_banner(Console(file=narrow, force_terminal=False, width=30))
     words = "\n".join(t.plain for t in brand.banner(DARK, "1.0", [Text("about")], drawn=False))
     for text in (narrow.getvalue(), words):                                      # no room, or no braille: the words
-        assert "Freehand" in text and "Give the model a freehand!" in text
+        assert "Freeflight" in text and "Let the model fly free!" in text
         assert not any(ch in text for row in brand.MARK for ch in row if ch != " ")
 
 
@@ -387,7 +387,7 @@ def test_mcp_lists_the_servers_and_the_tools_of_the_one_picked(tmp_path, monkeyp
     drv = Session(session.create(tmp_path, interactive=True), tmp_path)
     drv.back()
     drv.send("/mcp\r")
-    said(drv, "No MCP servers. Add one from a shell: `freehand mcp add NAME")
+    said(drv, "No MCP servers. Add one from a shell: `freeflight mcp add NAME")
     session.save_setting("mcp_servers", {"files": {"command": sys.executable, "args": [str(script)]},
                                          "gone": {"command": str(tmp_path / "no-such-server")}})
     drv.send("/mcp\r")

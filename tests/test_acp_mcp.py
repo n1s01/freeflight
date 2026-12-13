@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from freehand import acp_mcp, mcp, session
+from freeflight import acp_mcp, mcp, session
 
 
 @contextlib.contextmanager

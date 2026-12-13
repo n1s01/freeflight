@@ -3,54 +3,53 @@
 ## Commands
 
 ```bash
-freehand login            # Continue with ChatGPT: requests count toward your ChatGPT plan (Plus or Pro)
-freehand login anthropic  # or save an API key instead (also: login openai); it is asked for, never an argument
-freehand status           # which credentials are there
+freeflight login            # Continue with ChatGPT: requests count toward your ChatGPT plan (Plus or Pro)
+freeflight login anthropic  # or save an API key instead (also: login openai); it is asked for, never an argument
+freeflight status           # which credentials are there
 cd your/project
-freehand                  # interactive session in this directory
-freehand -c               # continue the last session here (--resume to pick one)
-freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand -p "..." --json  # headless with one JSON event per line on stdout
-freehand -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
-git diff | freehand -p -  # headless: the task is read from standard input
-freehand check            # a few small live requests that confirm the sign-in works end to end
-freehand --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
-freehand --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
-freehand models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
-freehand skills           # the skills a session here is told about
-freehand acp              # ACP v1 over stdio for editors and other clients (see acp.md)
-freehand web              # the same sessions in a browser window (see below)
-freehand mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
-freehand sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
-freehand stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
-freehand doctor           # offline environment and security self-check (no API calls)
-freehand gc               # reclaim disk space under ~/.freehand (--days 30, --dry-run)
-freehand update           # upgrade with whichever tool installed Freehand
+freeflight                  # interactive session in this directory
+freeflight -c               # continue the last session here (--resume to pick one)
+freeflight -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
+freeflight -p "..." --json  # headless with one JSON event per line on stdout
+freeflight -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
+git diff | freeflight -p -  # headless: the task is read from standard input
+freeflight check            # a few small live requests that confirm the sign-in works end to end
+freeflight --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
+freeflight --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
+freeflight models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
+freeflight skills           # the skills a session here is told about
+freeflight acp              # ACP v1 over stdio for editors and other clients (see acp.md)
+freeflight mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
+freeflight sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
+freeflight stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
+freeflight doctor           # offline environment and security self-check (no API calls)
+freeflight gc               # reclaim disk space under ~/.freeflight (--days 30, --dry-run)
+freeflight update           # upgrade with whichever tool installed Freeflight
 ```
 
 Without a ChatGPT sign-in, the OpenAI API key is used: `OPENAI_API_KEY`, or the one saved with
-`freehand login openai`. With nothing to sign in with, an interactive session opens on the choices (continue with
+`freeflight login openai`. With nothing to sign in with, an interactive session opens on the choices (continue with
 ChatGPT, paste an OpenAI or an Anthropic API key, or how to set up a gateway or a local server) and sends nothing
-until one is there; a pasted key is typed unseen and kept in `~/.freehand/auth.json` only. `/login` brings the same
+until one is there; a pasted key is typed unseen and kept in `~/.freeflight/auth.json` only. `/login` brings the same
 list back at any time.
 
 ## Providers
 
 | Provider | Flag | Credentials |
 |---|---|---|
-| OpenAI Responses (default) | none | `freehand login` (ChatGPT plan), `freehand login openai` or `OPENAI_API_KEY` |
-| Anthropic Messages | `--provider anthropic` | `freehand login anthropic` or `ANTHROPIC_API_KEY` |
-| OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | the variable you name, or `freehand login --key-env <VAR>` |
+| OpenAI Responses (default) | none | `freeflight login` (ChatGPT plan), `freeflight login openai` or `OPENAI_API_KEY` |
+| Anthropic Messages | `--provider anthropic` | `freeflight login anthropic` or `ANTHROPIC_API_KEY` |
+| OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | the variable you name, or `freeflight login --key-env <VAR>` |
 
 Claude subscriptions cannot be used; Claude models need an API key.
 
-Choose a frontier model, such as GPT-6-astra, Claude Opus 5.5 or Gemini 4 Carbon. Freehand leaves the decisions to the
+Choose a frontier model, such as GPT-6-astra, Claude Opus 5.5 or Gemini 4 Carbon. Freeflight leaves the decisions to the
 model; with lower-tier models (GPT-6 Sol, Claude Sonnet 5.5, DeepSeek V4.1 Flash) the paper found each model's
 first-party harness scoring higher.
 
-`"provider": "anthropic"` in `~/.freehand/config.json` makes a provider the default, and so does
-`freehand login anthropic --default`. The first credential you add decides it by itself. A saved key is kept in
-`~/.freehand/auth.json`, which only your account can read; a key in the environment is passed on to commands.
+`"provider": "anthropic"` in `~/.freeflight/config.json` makes a provider the default, and so does
+`freeflight login anthropic --default`. The first credential you add decides it by itself. A saved key is kept in
+`~/.freeflight/auth.json`, which only your account can read; a key in the environment is passed on to commands.
 Every setting is in [config.md](config.md).
 
 ## In a session
@@ -91,7 +90,7 @@ sharing.
 |---|---|
 | `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` searches every connected provider's models by provider and model name |
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
-| `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freehand/trash`) |
+| `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freeflight/trash`) |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
 | `/context` | open the model's editable transcript in `$EDITOR` |
 | `/skills` | the skills this folder's sessions are told about |
@@ -109,21 +108,21 @@ sharing.
 | `/logout` | disconnect a provider |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
-With `auto`, supported terminals notify Freehand when their appearance changes. Other terminals are detected at
+With `auto`, supported terminals notify Freeflight when their appearance changes. Other terminals are detected at
 startup; run `/theme auto` again to request a fresh background reading. Explicit `light` and `dark` selections stay
 fixed. If the terminal does not answer a fresh query, the current palette stays in use.
 
-A word after `/` that is no command is not sent to the model: Freehand says so and offers the closest one.
+A word after `/` that is no command is not sent to the model: Freeflight says so and offers the closest one.
 
 A turn longer than 30 seconds rings the terminal bell when it ends; set `"notify": "system"` (macOS notification) or
-`"off"` in `~/.freehand/config.json`.
+`"off"` in `~/.freeflight/config.json`.
 
 ## What the model is given
 
 The first message of a session carries the environment (cwd, OS, shell, date, git root), your own
-`~/.freehand/AGENTS.md` if you keep one, every `AGENTS.md` from the repository root down to the current directory
+`~/.freeflight/AGENTS.md` if you keep one, every `AGENTS.md` from the repository root down to the current directory
 (`CLAUDE.md` where a directory has no `AGENTS.md`), and one line per skill. The system prompt is
-[`src/freehand/prompt.md`](../src/freehand/prompt.md): seven lines.
+[`src/freeflight/prompt.md`](../src/freeflight/prompt.md): seven lines.
 
 ## Skills
 
@@ -138,33 +137,33 @@ description: Cut a release: bump the version, tag, build, publish.
 1. ...
 ```
 
-Freehand looks in `~/.freehand/skills/`, and in a folder you trust also in `.agents/skills/` and
-`.freehand/skills/` of the repository and of the current directory. The model is told each skill's name,
+Freeflight looks in `~/.freeflight/skills/`, and in a folder you trust also in `.agents/skills/` and
+`.freeflight/skills/` of the repository and of the current directory. The model is told each skill's name,
 description and path, and reads the file itself when a task matches; nothing of a skill is in the context until
-then. `freehand skills` (or `/skills`) lists what a session is told about. Without skills the first message is what
+then. `freeflight skills` (or `/skills`) lists what a session is told about. Without skills the first message is what
 it was. `/NAME` (a skill's name) asks the model to use that skill.
 
 ### Your own commands
 
-A Markdown file in `~/.freehand/commands/` (and, in a folder you trust, in `.freehand/commands/` of the repository)
+A Markdown file in `~/.freeflight/commands/` (and, in a folder you trust, in `.freeflight/commands/` of the repository)
 is a command named after it, in the terminal and the browser: `/fix-issue 42` sends the text of `fix-issue.md`,
 with `42` put in at `$ARGUMENTS` (or after the text). A `description:` between `---` lines at the top is shown in
-the `/` menu. It sends a message as you would type it; Freehand's own commands keep their names.
+the `/` menu. It sends a message as you would type it; Freeflight's own commands keep their names.
 
 ## MCP servers
 
-Freehand gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+Freeflight gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
 
 ```bash
-freehand mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
-freehand mcp add docs --url https://example.com/mcp --header 'Authorization=Bearer ${DOCS_TOKEN}'   # one over HTTP
-freehand mcp                      # list them; `freehand mcp remove NAME` removes one
-freehand mcp tools files          # a server's tools, one line each
-freehand mcp tools files read_file   # one tool with its description and input schema
-freehand mcp call files read_file '{"path": "todo.md"}'
+freeflight mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
+freeflight mcp add docs --url https://example.com/mcp --header 'Authorization=Bearer ${DOCS_TOKEN}'   # one over HTTP
+freeflight mcp                      # list them; `freeflight mcp remove NAME` removes one
+freeflight mcp tools files          # a server's tools, one line each
+freeflight mcp tools files read_file   # one tool with its description and input schema
+freeflight mcp call files read_file '{"path": "todo.md"}'
 ```
 
-Servers are kept under `mcp_servers` in `~/.freehand/config.json`. `${NAME}` in `--env` and `--header` values is
+Servers are kept under `mcp_servers` in `~/.freeflight/config.json`. `${NAME}` in `--env` and `--header` values is
 read from the environment at each call, so a token does not have to be in the file.
 
 A session whose first message is sent while servers are set up is told their names and the `tools` and `call`
@@ -176,7 +175,7 @@ this client asks a server for; a server's own requests (sampling, roots, elicita
 
 ## Headless runs
 
-`freehand -p TASK` works on one task and prints the model's summary on stdout; what it does on the way goes to
+`freeflight -p TASK` works on one task and prints the model's summary on stdout; what it does on the way goes to
 stderr. The exit status is 0 when the run ended normally, 1 on an error or a reached usage limit, 2 when it could
 not start (no credentials, no task) and 130 when interrupted.
 
@@ -186,7 +185,7 @@ not start (no credentials, no task) and 130 when interrupted.
 - Nobody is asked whether to trust the folder, so a folder you have not trusted runs without its `AGENTS.md` and
   project skills, and stderr says so when it has them.
 - A task or message that is a slash command of the kind that is a message (your own, a trusted project's, a
-  skill, `/init`, `/review`) is sent as the text it stands for, as in the terminal. Freehand's own commands
+  skill, `/init`, `/review`) is sent as the text it stands for, as in the terminal. Freeflight's own commands
   (`/model`, `/undo`, ...) are interactive only.
 
 With `--json`, stdout carries one JSON object per line instead:
@@ -208,14 +207,14 @@ change it, so ignore what you do not know.
 
 ## Trust and permissions
 
-Freehand has no sandbox and does not ask before a command runs. Every command the model runs, and every MCP server it
+Freeflight has no sandbox and does not ask before a command runs. Every command the model runs, and every MCP server it
 calls, does whatever your account can do: read and write any of your files, use the network, push with your git
-credentials. That is by design: you draw the boundary around Freehand, not inside it. For a repository or a task
-you do not trust, run Freehand in a container or a VM ([container.md](container.md) has a ready setup).
+credentials. That is by design: you draw the boundary around Freeflight, not inside it. For a repository or a task
+you do not trust, run Freeflight in a container or a VM ([container.md](container.md) has a ready setup).
 
 The first interactive start in a folder asks whether you trust it; the answer is kept per repository under `projects`
-in `~/.freehand/config.json`. Trust decides one thing: whether the folder's `AGENTS.md` (or `CLAUDE.md`) and its
-project skills (`.agents/skills/`, `.freehand/skills/`) go into the first message of a session. A folder you have
+in `~/.freeflight/config.json`. Trust decides one thing: whether the folder's `AGENTS.md` (or `CLAUDE.md`) and its
+project skills (`.agents/skills/`, `.freeflight/skills/`) go into the first message of a session. A folder you have
 not trusted cannot add instructions to the model that way. It does not limit what commands can do.
 
 What still keeps a mistake small:
@@ -233,7 +232,7 @@ See the [security model](security.md).
 ## Undo
 
 Before each of your messages the files are snapshotted into a private repository for the folder, shared by its
-sessions, in `~/.freehand/snapshots/` (in a git repository it reads the project's own objects instead of copying
+sessions, in `~/.freeflight/snapshots/` (in a git repository it reads the project's own objects instead of copying
 them, and never writes to your repository, index or branches); `/undo` restores them, one turn at a time. Files your `.gitignore` excludes are not
 snapshotted, nor are files over 1 MB (data, media, archives) or folders that can be made again (`node_modules`,
 `.venv`, `venv`, `__pycache__`, tool caches); a file left out once stays out for the session. The snapshot is taken
@@ -244,18 +243,18 @@ is off when the working directory is your home directory.
 
 | Path | Contents |
 |---|---|
-| `~/.freehand/auth.json` | credentials (mode 0600): the ChatGPT sign-in and saved API keys |
-| `~/.freehand/config.json` | your settings: every key is in [config.md](config.md) |
-| `~/.freehand/AGENTS.md` | your own instructions for every session |
-| `~/.freehand/skills/` | your skills |
-| `~/.freehand/sessions/` | one directory per session: transcript, journal, call trace, its list of snapshots |
-| `~/.freehand/snapshots/` | one repository per folder worked in, holding the snapshots of all its sessions |
-| `~/.freehand/models.json` | cached model list and context windows |
+| `~/.freeflight/auth.json` | credentials (mode 0600): the ChatGPT sign-in and saved API keys |
+| `~/.freeflight/config.json` | your settings: every key is in [config.md](config.md) |
+| `~/.freeflight/AGENTS.md` | your own instructions for every session |
+| `~/.freeflight/skills/` | your skills |
+| `~/.freeflight/sessions/` | one directory per session: transcript, journal, call trace, its list of snapshots |
+| `~/.freeflight/snapshots/` | one repository per folder worked in, holding the snapshots of all its sessions |
+| `~/.freeflight/models.json` | cached model list and context windows |
 
 ## Prices
 
 The cost shown to you and to the model comes from a built-in table of list prices
-(`PRICING` in [`runtime/agent.py`](../src/freehand/runtime/agent.py), with the date each block was read). Providers
+(`PRICING` in [`runtime/agent.py`](../src/freeflight/runtime/agent.py), with the date each block was read). Providers
 change prices; when the table is out of date, set `pricing_per_token` in a session's `config.json`. A model the table
 does not know shows no cost rather than a wrong one. With a ChatGPT sign-in the figure is what the tokens would cost
 at API prices, not what you are charged.
@@ -274,9 +273,6 @@ then goes with the command's output, as before. `"mid_turn_steering": false` in 
 ### Optional fixed-threshold context compaction
 
 By default, the model decides what to keep by editing its own transcript. To enable automatic rolling summaries,
-open **Settings → Context** in the browser or desktop app: turn on **Summarize automatically**, set where it
-starts (a token threshold), and choose how much recent context to keep. Save for new conversations, or for the current conversation and
-new defaults. A running turn finishes before the setting changes. Turning it off restores model-managed behavior
-for future requests; existing summaries remain. While it is off, a last-resort fallback still summarizes once
+set `compaction` in config.json. Turning it off restores model-managed behavior for future requests; existing summaries remain. While it is off, a last-resort fallback still summarizes once
 if the context would no longer fit the model's window. See [configuration](config.md#optional-context-compaction) for
 JSON settings, per-model overrides, archives, token estimates and the information that summaries may lose.

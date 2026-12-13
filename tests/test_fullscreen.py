@@ -6,7 +6,7 @@ import re
 import pytest
 
 from fakes import FakeResponses, say
-from freehand import session
+from freeflight import session
 from pty_driver import Pty, environment
 
 
@@ -69,8 +69,8 @@ def test_shortcuts_can_be_paged_in_a_small_terminal(tmp_path, isolated_home):
         term.close()
 
 
-def test_a_task_after_freehand_is_the_first_message(tmp_path, isolated_home):
-    # `freehand "fix the test"`, as `claude "..."` starts: the session opens and the message is sent at once.
+def test_a_task_after_freeflight_is_the_first_message(tmp_path, isolated_home):
+    # `freeflight "fix the test"`, as `claude "..."` starts: the session opens and the message is sent at once.
     work = tmp_path / "work"
     work.mkdir()
     srv = FakeResponses([[say("on it")]])
@@ -100,5 +100,5 @@ def test_a_task_after_freehand_is_the_first_message(tmp_path, isolated_home):
     (["-p", "task"], ["-p", "task"], None),
 ])
 def test_the_first_word_that_is_no_command_is_the_message(argv, rest, first):
-    from freehand import cli
+    from freeflight import cli
     assert cli.first_message(argv, {"sessions", "login", "web"}) == (rest, first)

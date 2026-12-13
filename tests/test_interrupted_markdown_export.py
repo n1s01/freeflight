@@ -6,7 +6,7 @@ import json
 import pytest
 from markdown_it import MarkdownIt
 
-from freehand import session
+from freeflight import session
 
 
 @pytest.mark.parametrize("continued", [False, True])

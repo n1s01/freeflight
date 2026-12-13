@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from freehand.inputs import FileIndex
+from freeflight.inputs import FileIndex
 
 
 @pytest.mark.parametrize("name", ['quoted"name.py', "back\\slash.py", "tab\tname.py", "line\nname.py", "中文.py"])

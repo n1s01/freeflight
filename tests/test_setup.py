@@ -9,8 +9,8 @@ import pytest
 
 from fakes import FakeResponses, call, meta, say
 from repl_driver import Driver, wait_until
-from freehand import cli, session
-from freehand.runtime import auth
+from freeflight import cli, session
+from freeflight.runtime import auth
 
 
 # ---- settings ------------------------------------------------------------------------------------------------------ #
@@ -48,9 +48,9 @@ def test_print_mode_without_credentials_says_how_to_get_them_and_sends_nothing(t
     monkeypatch.chdir(tmp_path)
     assert cli.main(["-p", "say hi"]) == 2
     err = capsys.readouterr().err
-    assert "freehand login " in err and "freehand login opencode" in err
+    assert "freeflight login " in err and "freeflight login opencode" in err
     assert cli.main(["--provider", "opencode", "-p", "say hi"]) == 2
-    assert "freehand login opencode" in capsys.readouterr().err
+    assert "freeflight login opencode" in capsys.readouterr().err
     assert not list(session.sessions_dir().iterdir())                         # no session is left behind
 
 
@@ -58,7 +58,7 @@ def test_a_gateway_or_a_local_server_needs_no_credentials():
     assert session.credentials_problem({"provider": "openai-responses", "api_base": "http://127.0.0.1:4000/v1"}) is None
     assert session.credentials_problem({"provider": "openai-chat", "api_base": "http://127.0.0.1:11434/v1"}) is None
     assert session.credentials_problem({"provider": "openai-responses", "auth": "none"}) is None
-    assert "freehand login" in session.credentials_problem({"provider": "openai-responses"})
+    assert "freeflight login" in session.credentials_problem({"provider": "openai-responses"})
 
 
 def test_a_message_without_credentials_is_kept_in_the_input_and_nothing_is_sent(tmp_path, monkeypatch):
@@ -127,8 +127,8 @@ def test_print_mode_expands_slash_commands_that_are_messages(tmp_path, monkeypat
     (auth.home() / "commands").mkdir(parents=True)
     (auth.home() / "commands" / "fix-issue.md").write_text("Fix issue $ARGUMENTS, with a test.")
     work = tmp_path / "work"
-    (work / ".freehand" / "commands").mkdir(parents=True)
-    (work / ".freehand" / "commands" / "theirs.md").write_text("The project's own way.")
+    (work / ".freeflight" / "commands").mkdir(parents=True)
+    (work / ".freeflight" / "commands" / "theirs.md").write_text("The project's own way.")
     srv = FakeResponses([[say("one")], [say("two")], [say("three")], [say("four")]])
     try:
         session.save_setting("api_base", srv.url)
@@ -147,8 +147,8 @@ def test_print_mode_expands_slash_commands_that_are_messages(tmp_path, monkeypat
 
 
 def test_print_mode_uses_a_trusted_projects_commands(tmp_path, monkeypatch):
-    (tmp_path / ".freehand" / "commands").mkdir(parents=True)
-    (tmp_path / ".freehand" / "commands" / "theirs.md").write_text("The project's own way.")
+    (tmp_path / ".freeflight" / "commands").mkdir(parents=True)
+    (tmp_path / ".freeflight" / "commands" / "theirs.md").write_text("The project's own way.")
     session.set_trust(tmp_path, True)
     srv = FakeResponses([[say("done")]])
     try:
@@ -248,8 +248,8 @@ def test_the_json_stream_opens_with_the_session_and_closes_with_the_result(tmp_p
 
 
 def test_signing_in_over_ssh_says_how_the_browser_gets_back_and_opens_none(monkeypatch, capsys):
-    # The sign-in ends at 127.0.0.1 on the machine Freehand runs on; a browser on another computer cannot reach it.
-    from freehand.runtime import auth
+    # The sign-in ends at 127.0.0.1 on the machine Freeflight runs on; a browser on another computer cannot reach it.
+    from freeflight.runtime import auth
     seen = {}
 
     def fake_login(store, **kw):

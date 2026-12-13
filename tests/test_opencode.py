@@ -7,8 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from fakes import load_runtime, send_json
-from freehand import cli, services, session, ui
-from freehand.runtime import auth, opencode
+from freeflight import cli, services, session, ui
+from freeflight.runtime import auth, opencode
 
 KEY = "go-test-key"
 
@@ -55,7 +55,7 @@ def go(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Go)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     Go.seen = []
-    monkeypatch.setenv("FREEHAND_OPENCODE_BASE", f"http://127.0.0.1:{server.server_address[1]}/go")
+    monkeypatch.setenv("FREEFLIGHT_OPENCODE_BASE", f"http://127.0.0.1:{server.server_address[1]}/go")
     auth.Store().set_api_key(opencode.KEY_ENV, KEY)
     yield Go
     server.shutdown()
@@ -81,7 +81,7 @@ def test_a_request_carries_the_key_our_own_user_agent_and_one_session_id(go, tmp
     sent = [(p, {k.lower(): v for k, v in h.items()}, b) for p, h, b in go.seen if b is not None]
     assert [p for p, _, _ in sent] == [path]
     headers, body = sent[0][1], sent[0][2]
-    assert headers["authorization"] == f"Bearer {KEY}" and headers["user-agent"].startswith("freehand")
+    assert headers["authorization"] == f"Bearer {KEY}" and headers["user-agent"].startswith("freeflight")
     assert headers["x-opencode-session"] and body["model"] == model
     meta = json.loads((d / ".state" / "meta.json").read_text())
     assert headers["x-opencode-session"].replace("-", "") == meta["session_id"].replace("-", "")

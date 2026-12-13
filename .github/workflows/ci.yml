@@ -89,7 +89,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: |
           uv run --no-project --python 3.9 python -I -c "
-          import sys; sys.path.insert(0, 'src/freehand/runtime')
+          import sys; sys.path.insert(0, 'src/freeflight/runtime')
           import agent, providers, auth, shellenv, wsclient, calltrace
           print('runtime imports on', sys.version.split()[0])"
 
@@ -100,8 +100,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - run: FREEHAND_INSTALL_SPEC="$PWD" sh install.sh
-      - run: ~/.local/bin/freehand --version
+      - run: FREEFLIGHT_INSTALL_SPEC="$PWD" sh install.sh
+      - run: ~/.local/bin/freeflight --version
 
   result:
     name: CI result

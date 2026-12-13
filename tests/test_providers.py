@@ -8,8 +8,8 @@ import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text, thinking, tool_use
 from fakes import expected_prompt, load_runtime, make_session, meta, transcript
-from freehand import session
-from freehand.runtime import providers
+from freeflight import session
+from freeflight.runtime import providers
 
 
 def anthropic_session(tmp_path, url, monkeypatch, **cfg):

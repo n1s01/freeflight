@@ -13,7 +13,7 @@ import pytest
 
 from fake_providers import FakeAnthropic, text, thinking, tool_use
 from fakes import load_runtime, make_session, meta, transcript
-from freehand.runtime import providers
+from freeflight.runtime import providers
 
 
 PNG = base64.b64decode(
@@ -147,7 +147,7 @@ def test_strict_gateway_accepts_path_images_without_rewriting_transcript(
     additions = messages({"type": "image", "path": str(path)}, nested)
     edit = "\n".join([
         "python3 - <<'PY'", "import json, os", "from pathlib import Path",
-        "p = Path(os.environ['FREEHAND_SESSION']) / 'transcript.json'", "t = json.loads(p.read_text())",
+        "p = Path(os.environ['FREEFLIGHT_SESSION']) / 'transcript.json'", "t = json.loads(p.read_text())",
         f"t['items'].extend(json.loads({json.dumps(additions)!r}))", "p.write_text(json.dumps(t))", "PY"])
     def strict(body):
         if any(b.get("type") == "image" and "source" not in b

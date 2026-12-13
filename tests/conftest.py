@@ -43,7 +43,7 @@ def pytest_collection_modifyitems(config, items):
 def pytest_sessionstart(session):
     # No test, nor a process it starts, may open the person's browser or reach the real sign-in service.
     os.environ["BROWSER"] = "/usr/bin/true"
-    os.environ["FREEHAND_AUTH_BASE"] = "http://127.0.0.1:9"
+    os.environ["FREEFLIGHT_AUTH_BASE"] = "http://127.0.0.1:9"
     # A shell without job control starts a background job (`pytest &`) with SIGINT ignored, and every process the
     # tests start would inherit that: the tests that interrupt one would then wait for an exit that never comes.
     import signal
@@ -53,18 +53,18 @@ def pytest_sessionstart(session):
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    """Never read or write the real ~/.freehand (a real sign-in must not reach the fake servers)."""
-    home = tmp_path / "freehand-home"
-    monkeypatch.setenv("FREEHAND_HOME", str(home))
-    monkeypatch.setenv("FREEHAND_AUTH_BASE", "http://127.0.0.1:9")    # a test with a fake sign-in sets its own
+    """Never read or write the real ~/.freeflight (a real sign-in must not reach the fake servers)."""
+    home = tmp_path / "freeflight-home"
+    monkeypatch.setenv("FREEFLIGHT_HOME", str(home))
+    monkeypatch.setenv("FREEFLIGHT_AUTH_BASE", "http://127.0.0.1:9")    # a test with a fake sign-in sets its own
     monkeypatch.setenv("BROWSER", "/usr/bin/true")
     monkeypatch.setattr("webbrowser.open", lambda *args, **kwargs: True)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)      # tests talk to fake servers only
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
-    monkeypatch.setenv("FREEHAND_OPENCODE_BASE", "http://127.0.0.1:9/inference/go")    # never the real service
+    monkeypatch.setenv("FREEFLIGHT_OPENCODE_BASE", "http://127.0.0.1:9/inference/go")    # never the real service
     # naming a session takes a model call of its own, which scripted fake servers do not expect; tests of it turn it on
-    monkeypatch.setattr("freehand.session.auto_titles", lambda: False)
+    monkeypatch.setattr("freeflight.session.auto_titles", lambda: False)
     # nor a model list fetched ahead of a picker (the tests of it turn it on); each test starts with none kept
-    monkeypatch.setattr("freehand.ui.WARM", False)
-    monkeypatch.setattr("freehand.ui.model_lists", {})
+    monkeypatch.setattr("freeflight.ui.WARM", False)
+    monkeypatch.setattr("freeflight.ui.model_lists", {})
     return home

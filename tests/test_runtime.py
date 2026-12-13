@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-import freehand
+import freeflight
 from fakes import (FakeResponses, call, developer_texts, expected_prompt, load_runtime, make_session, meta, run_runner,
                    say, send_sse, transcript)
 
@@ -35,7 +35,7 @@ def reply(handler, status, payload):
 
 # ---- basics --------------------------------------------------------------------------------------------------------- #
 def test_versions_match(tmp_path):
-    assert load_runtime(tmp_path / "s").VERSION == freehand.__version__
+    assert load_runtime(tmp_path / "s").VERSION == freeflight.__version__
 
 
 def test_truncate_middle_keeps_head_and_tail(tmp_path):
@@ -75,7 +75,7 @@ def test_loop_runs_bash_then_finishes_and_carries_reasoning(tmp_path):
     m = meta(h)
     assert m["status"] == "done" and m["turn"] == 2 and m["model_calls"] == 2 and m["bash_calls"] == 1
     assert m["finish_summary"] == "hello.txt written" and (h / "log" / "result.md").exists()
-    assert m["version"] == freehand.__version__ and m["cost_known"] is True
+    assert m["version"] == freeflight.__version__ and m["cost_known"] is True
     assert m["cost_usd"] == pytest.approx(2 * ((100 * 1e-5 + 900 * 1e-6) + 50 * 5e-5) + 1e-5, rel=0.05)
 
 
@@ -117,7 +117,7 @@ def test_max_turns_resets_for_each_submission_without_restarting(tmp_path):
     assert meta(h)["status"] == "idle"
 
 
-# ---- Freehand changes ----------------------------------------------------------------------------------------------- #
+# ---- Freeflight changes ----------------------------------------------------------------------------------------------- #
 def test_prompt_names_the_real_transcript_path(tmp_path):
     srv = FakeResponses([[say("ok")]])
     try:
@@ -151,10 +151,10 @@ def test_gateway_model_names_get_the_builtin_price(tmp_path):
 
 
 def test_api_key_is_sent_only_from_the_configured_variable(tmp_path, monkeypatch):
-    monkeypatch.setenv("FREEHAND_TEST_KEY", "test-key-123")
+    monkeypatch.setenv("FREEFLIGHT_TEST_KEY", "test-key-123")
     srv = FakeResponses([[say("ok")]])
     try:
-        h = make_session(tmp_path, srv.url, api_key_env="FREEHAND_TEST_KEY")
+        h = make_session(tmp_path, srv.url, api_key_env="FREEFLIGHT_TEST_KEY")
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
@@ -200,7 +200,7 @@ def test_context_suffix_edit_preserves_prefix_without_reloading_framework(tmp_pa
             "python3 - <<'PY'",
             "import json, os",
             "from pathlib import Path",
-            "h = Path(os.environ['FREEHAND_SESSION'])",
+            "h = Path(os.environ['FREEFLIGHT_SESSION'])",
             "p = h / 'transcript.json'",
             "t = json.loads(p.read_text())",
             "summary = {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'Stage two complete; hello.txt verified.'}]}",
@@ -256,7 +256,7 @@ def test_context_suffix_edit_preserves_prefix_without_reloading_framework(tmp_pa
 
 def test_invalid_transcript_json_keeps_the_previous_context(tmp_path):
     srv = FakeResponses([
-        [call("bash", 1, command="echo 'not json' > \"$FREEHAND_SESSION/transcript.json\"")],
+        [call("bash", 1, command="echo 'not json' > \"$FREEFLIGHT_SESSION/transcript.json\"")],
         [say("ok")],
     ])
     try:
@@ -279,7 +279,7 @@ def test_api_rejected_transcript_edit_restores_last_accepted_context(tmp_path, r
         "python3 - <<'PY'",
         "import json, os",
         "from pathlib import Path",
-        "p = Path(os.environ['FREEHAND_SESSION']) / 'transcript.json'",
+        "p = Path(os.environ['FREEFLIGHT_SESSION']) / 'transcript.json'",
         "t = json.loads(p.read_text())",
         "t['items'] = t['items'][:1] + [{'type': 'function_call_output', 'call_id': 'orphan', 'output': 'invalid edit'}]",
         "p.write_text(json.dumps(t))",
@@ -365,7 +365,7 @@ IMAGE_INTO_TRANSCRIPT = "\n".join([
     "python3 - <<'PY'",
     "import base64, json, os",
     "from pathlib import Path",
-    "p = Path(os.environ['FREEHAND_SESSION']) / 'transcript.json'",
+    "p = Path(os.environ['FREEFLIGHT_SESSION']) / 'transcript.json'",
     "t = json.loads(p.read_text())",
     "data = base64.b64encode(Path('img.png').read_bytes()).decode()",
     "t['items'].append({'type': 'message', 'role': 'user', 'content': [",
@@ -534,9 +534,9 @@ def test_image_rejected_by_the_api_is_dropped_instead_of_killing_the_run(tmp_pat
 # ---- Harbor adapter --------------------------------------------------------------------------------------------------- #
 def test_harbor_adapter_points_at_the_packaged_runtime():
     pytest.importorskip("harbor")
-    from freehand.integrations import harbor as adapter
+    from freeflight.integrations import harbor as adapter
     assert (adapter.RUNTIME / "agent.py").is_file() and adapter.PROMPT.is_file()
-    assert adapter.FreehandAgent.name() == "freehand"
+    assert adapter.FreeflightAgent.name() == "freeflight"
 
 
 def test_the_context_estimate_after_an_edit_counts_images_not_their_bytes(tmp_path):
