@@ -68,8 +68,9 @@ func NewConfig(cwd string, interactive bool, overrides M) M {
 	if name == "" {
 		name = agent.Responses
 	}
-	config := M{"provider": name, "model": defaultModels[name], "reasoning_effort": agent.DefaultConfig()["reasoning_effort"],
-		"workdir": cwd, "auth": "auto", "api_key_env": nil, "retry_budget_s": nil}
+	config := M{"provider": name, "model": defaultModels[name],
+		"reasoning_effort": agent.DefaultConfig()["reasoning_effort"],
+		"workdir":          cwd, "auth": "auto", "api_key_env": nil, "retry_budget_s": nil}
 	if p, err := agent.GetProvider(name); err == nil && p.DefaultBase() != "" {
 		config["api_base"] = p.DefaultBase()
 	}

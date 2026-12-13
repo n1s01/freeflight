@@ -924,7 +924,8 @@ func (s *Snapshots) restore(commit string) ([]Change, error) {
 		}
 	}
 	for i := 0; i < len(checkout); i += 200 {
-		if _, err := s.git(append([]string{"checkout", commit, "--"}, checkout[i:min(i+200, len(checkout))]...)...); err != nil {
+		batch := checkout[i:min(i+200, len(checkout))]
+		if _, err := s.git(append([]string{"checkout", commit, "--"}, batch...)...); err != nil {
 			return nil, err
 		}
 	}

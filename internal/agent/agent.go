@@ -157,7 +157,8 @@ func (a *Agent) Tools() []M { return ToolSpecs(a.User) }
 // Log writes a line to harness.log (and stderr unless turned off) and shows it to the observer.
 func (a *Agent) Log(msg string) {
 	line := time.Now().Format("15:04:05") + " " + msg
-	if f, err := os.OpenFile(filepath.Join(a.LogDir, "harness.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+	path := filepath.Join(a.LogDir, "harness.log")
+	if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 		_, _ = f.WriteString(line + "\n")
 		f.Close()
 	}

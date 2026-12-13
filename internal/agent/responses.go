@@ -485,7 +485,8 @@ func (p responsesProvider) sendWS(a *Agent, cfg M, u string, headers map[string]
 				return nil, ErrCancelled
 			}
 			if stalled { // like a silent socket: a retry here, not the fallback to HTTP
-				return nil, &StreamInterrupted{Msg: fmt.Sprintf("the WebSocket stalled: only keep-alives and no reply data for %g s", stall.Seconds())}
+				return nil, &StreamInterrupted{Msg: fmt.Sprintf(
+					"the WebSocket stalled: only keep-alives and no reply data for %g s", stall.Seconds())}
 			}
 			return nil, &StreamInterrupted{Msg: fmt.Sprintf("the WebSocket closed before the response finished (%v)", err)}
 		}

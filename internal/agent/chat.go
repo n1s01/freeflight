@@ -319,7 +319,8 @@ func chatEffort(effort, host, slug string) M {
 		return M{"reasoning": M{"effort": or("none", effort)}}
 	case strings.HasSuffix(host, ".mistral.ai") && strings.HasPrefix(slug, "deepseek-v4"):
 		return M{"reasoning_effort": or("none", effort)}
-	case strings.HasSuffix(host, "deepseek.com") || hasPrefixAny(slug, "deepseek-reasoner", "deepseek-v3.2", "deepseek-v4"):
+	case strings.HasSuffix(host, "deepseek.com") ||
+		hasPrefixAny(slug, "deepseek-reasoner", "deepseek-v3.2", "deepseek-v4"):
 		if off {
 			return M{"thinking": M{"type": "disabled"}}
 		}
@@ -328,7 +329,8 @@ func chatEffort(effort, host, slug string) M {
 			out["reasoning_effort"] = effort
 		}
 		return out
-	case hasSuffixAny(host, "moonshot.ai", "moonshot.cn", "kimi.ai", "kimi.com") || hasPrefixAny(slug, "kimi-k2", "kimi-k3"):
+	case hasSuffixAny(host, "moonshot.ai", "moonshot.cn", "kimi.ai", "kimi.com") ||
+		hasPrefixAny(slug, "kimi-k2", "kimi-k3"):
 		switch {
 		case strings.HasPrefix(slug, "kimi-k3"):
 			if off {
@@ -378,7 +380,8 @@ func chatEffort(effort, host, slug string) M {
 			out["reasoning_effort"] = effort
 		}
 		return out
-	case strings.HasSuffix(host, "mistral.ai") || hasPrefixAny(slug, "mistral-large-4", "mistral-medium-26", "mistral-medium-3"):
+	case strings.HasSuffix(host, "mistral.ai") ||
+		hasPrefixAny(slug, "mistral-large-4", "mistral-medium-26", "mistral-medium-3"):
 		if strings.HasPrefix(slug, "mistral-large-4") {
 			if off {
 				return M{}
@@ -550,7 +553,8 @@ func (p chatProvider) body(a *Agent, in *CallInput) M {
 			}
 		}
 	}
-	if strings.Contains(host, "openrouter.ai") && (strings.Contains(raw, "anthropic/") || strings.HasPrefix(slug, "claude-")) {
+	claude := strings.Contains(raw, "anthropic/") || strings.HasPrefix(slug, "claude-")
+	if strings.Contains(host, "openrouter.ai") && claude {
 		messages = chatMarkAnthropicCache(messages)
 	}
 	stream := cfgBool(cfg, "stream", true)
@@ -584,7 +588,8 @@ func (p chatProvider) body(a *Agent, in *CallInput) M {
 func (p chatProvider) Send(a *Agent, in *CallInput, token, kind string) (M, error) {
 	cfg := in.Cfg
 	if jx.Str(cfg, "api_base") == "" {
-		return nil, &HTTPStatusError{Status: 400, Body: `{"error": {"message": "openai-chat needs api_base, e.g. https://openrouter.ai/api/v1"}}`}
+		return nil, &HTTPStatusError{Status: 400,
+			Body: `{"error": {"message": "openai-chat needs api_base, e.g. https://openrouter.ai/api/v1"}}`}
 	}
 	headers := authHeader(token)
 	if strings.Contains(hostOf(jx.Str(cfg, "api_base")), "openrouter.ai") {

@@ -270,7 +270,8 @@ func TestConvertRoundTripKeepsCalls(t *testing.T) {
 func TestStatusLineFormat(t *testing.T) {
 	a := &Agent{Meta: &Meta{Turn: 3, LastContextTokens: 12345, InputTokens: 1234567, CachedTokens: 1000,
 		OutputTokens: 42, CostUSD: 1.234, CostKnown: true, T0: now()}, Cfg: M{"context_window": 400000.0}}
-	want := "[harness] turn 3 | context 12,345 / 400,000 tokens | total in 1,234,567 (cached 1,000) out 42 | $1.23 | 0.0 min elapsed"
+	want := "[harness] turn 3 | context 12,345 / 400,000 tokens | total in 1,234,567 (cached 1,000) out 42 | " +
+		"$1.23 | 0.0 min elapsed"
 	if got := a.StatusLine(); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

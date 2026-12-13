@@ -536,7 +536,8 @@ details.tool > summary::-webkit-details-marker { display:none; }
 details.tool[open] > summary { border-bottom:1px solid var(--line); }
 .dot { color:var(--ok); } .bad .dot { color:var(--err); }
 .name { font-weight:600; } .arg { font-family:ui-monospace,Menlo,monospace; font-size:13px; overflow:hidden;
-  text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; } .side { color:var(--dim); font-size:12px; white-space:nowrap; }
+  text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; }
+.side { color:var(--dim); font-size:12px; white-space:nowrap; }
 details.tool .body { padding:4px 12px 12px; }
 pre.out { margin:8px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .note { color:var(--dim); font-size:13px; text-align:center; margin:22px 0; }
