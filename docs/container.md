@@ -16,15 +16,17 @@ the model writes into the folder is there when you open it on your machine (revi
 Save this as `Dockerfile` in an empty folder:
 
 ```dockerfile
-FROM python:3.12-slim
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git curl ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-
 # Built from this repository: run `docker build` at its root.
-COPY . /src
-RUN pip install --no-cache-dir /src
+FROM golang:1.24 AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go build -o /freeflight ./cmd/freeflight
+
+FROM debian:stable-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bash git curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /freeflight /usr/local/bin/freeflight
 
 # Freeflight's own home (sign-in, sessions, settings) lives in a volume, not in your home directory.
 ENV FREEFLIGHT_HOME=/freeflight-home

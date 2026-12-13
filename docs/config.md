@@ -263,7 +263,7 @@ See [Trust and permissions](usage.md#trust-and-permissions).
 |---|---|---|---|
 | `theme` | `dark`, `light`, `auto` | asked of the terminal | written by `/theme`; `auto` asks the terminal at every start |
 | `editor_mode` | `emacs`, `vim` | `emacs` | the input's keys; written by `/vim` |
-| `mouse` | `true`, `false` | `true` | `false` leaves selection and scrolling to the terminal; written by `/mouse` |
+| `screen` | `full`, `inline` | `full` | `inline` draws in the terminal's scrollback instead of taking the whole screen |
 | `show_thinking` | `titles`, `full`, `off` | `titles` | terminal only (`/thinking`) |
 | `context_bar` | `line`, `wide`, `block` | `wide` | the shape of the context bar in the footer |
 | `notify` | `bell`, `system`, `off` | `bell` | what happens when a turn longer than 30 seconds ends |

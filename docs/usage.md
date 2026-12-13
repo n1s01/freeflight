@@ -18,13 +18,12 @@ freeflight --provider anthropic        # Claude through the Anthropic API (ANTHR
 freeflight --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
 freeflight models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
 freeflight skills           # the skills a session here is told about
-freeflight acp              # ACP v1 over stdio for editors and other clients (see acp.md)
 freeflight mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
 freeflight sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
-freeflight stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
+freeflight stats            # token use of Freeflight sessions over the last 7 days (--by-model)
 freeflight doctor           # offline environment and security self-check (no API calls)
 freeflight gc               # reclaim disk space under ~/.freeflight (--days 30, --dry-run)
-freeflight update           # upgrade with whichever tool installed Freeflight
+freeflight update           # where this binary runs from (rebuild it from the checkout to update)
 ```
 
 Without a ChatGPT sign-in, the OpenAI API key is used: `OPENAI_API_KEY`, or the one saved with
@@ -54,7 +53,11 @@ Every setting is in [config.md](config.md).
 
 ## In a session
 
-The conversation scrolls up: your messages, the model's replies as rendered Markdown, a run of commands as one line
+The interface takes the whole terminal, as Claude Code's fullscreen mode does: the input stays fixed at the bottom
+and the conversation scrolls on its own above it (the wheel, PgUp/PgDn, Shift-↑/↓; Esc goes back to the newest).
+Drag over the conversation to select: the selection is copied when you let go. When the session ends the
+conversation is printed to the terminal's scrollback. With `"screen": "inline"` in config.json the interface draws in
+the scrollback instead, and the terminal scrolls and selects. It holds your messages, the model's replies as rendered Markdown, a run of commands as one line
 ("Read 2 files, ran 3 shell commands"), and a line whenever the model edits its own context. A command that failed
 stays under that line with how it ended and the end of its output; Ctrl-O shows every command with all of its output.
 While the model works, a line above the input names the command that is running and for how long. Below sit the
@@ -68,9 +71,10 @@ input and a footer with the model, context use and cost.
 | Ctrl-R | search what you sent (also while the model works); the pick goes in the input |
 | Ctrl-F | find words in the conversation: Enter or `n` older, `N` newer, Esc closes |
 | Alt-↑, Alt-↓ (Ctrl-↑, Ctrl-↓) | go to your previous or next message in the conversation |
-| End | back to the newest, after scrolling |
 | Alt-P | switch model |
 | Ctrl-L | draw the screen again |
+| Wheel, PgUp, PgDn, Shift-↑/↓ | scroll the conversation; Esc goes back to the newest |
+| Drag | select in the conversation; the selection is copied when you let go |
 | Alt+Enter, Ctrl-J | new line (Shift+Enter too, in terminals that tell it apart) |
 | Ctrl-G, Ctrl-X Ctrl-E | write the message in `$VISUAL` or `$EDITOR`; what is saved comes back to send |
 | Ctrl-Z | suspend to the shell; `fg` brings it back |
@@ -78,7 +82,6 @@ input and a footer with the model, context use and cost.
 | Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
 | Ctrl-V | paste an image (or drag an image file in) |
 | Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again |
-| PgUp, PgDn | scroll the conversation |
 | Ctrl-D | quit; the conversation stays in the terminal's scrollback (while the model works, a second Ctrl-D) |
 | `?` | list the shortcuts |
 
@@ -90,7 +93,7 @@ sharing.
 |---|---|
 | `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` searches every connected provider's models by provider and model name |
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
-| `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freeflight/trash`) |
+| `/resume` (or `/sessions`) | this folder's conversations; `/resume all` every folder's, `/resume WORDS` filtered; the banner says how many there are |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
 | `/context` | open the model's editable transcript in `$EDITOR` |
 | `/skills` | the skills this folder's sessions are told about |
@@ -99,12 +102,12 @@ sharing.
 | `/copy` | copy the model's last reply as Markdown; `/copy N` the Nth from the end, `/copy code` a code block |
 | `/fork` (or `/branch`) | go on in a copy of this session; it stays as it was (`--resume ID --fork` from the shell) |
 | `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
-| `/mouse` | leave selection and scrolling to the terminal, or take them back (`mouse` in config) |
 | `/export` | save the session as a self-contained web page |
-| `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
+| `/status` | model, credentials, context, token use, MCP servers and skills |
+| `/usage` | OpenCode Go: the 5-hour, weekly and monthly allowance and, with a sign-in, spend against the workspace's budgets; ChatGPT: the usage page |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
 | `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
-| `/connect`, `/login` | connect ChatGPT or paste an OpenCode Go key (typed unseen) |
+| `/connect`, `/login` | connect ChatGPT, sign in to your OpenCode account, or paste an OpenCode Go key (typed unseen) |
 | `/logout` | disconnect a provider |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
