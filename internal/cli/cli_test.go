@@ -142,3 +142,14 @@ func TestProxyDisplayHidesUserInfo(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSubcommandHelpDoesNotRunIt(t *testing.T) {
+	t.Setenv("FREEFLIGHT_HOME", t.TempDir())
+	t.Setenv("FREEFLIGHT_AUTH_BASE", "http://127.0.0.1:1")
+	t.Setenv("FREEFLIGHT_OPENCODE_CONSOLE", "http://127.0.0.1:1")
+	for _, args := range [][]string{{"login", "--help"}, {"login", "opencode", "-h"}, {"logout", "--help"}} {
+		if code := Main(args); code != 0 {
+			t.Fatalf("%v exited %d", args, code)
+		}
+	}
+}

@@ -189,6 +189,10 @@ func Main(argv []string) int {
 					errf("%v", err)
 					return 2
 				}
+				if wantsHelp(argv[i+1:]) {
+					fmt.Printf("freeflight %s: %s\n", a, c.about)
+					return 0
+				}
 				return c.run(argv[i+1:])
 			}
 			if g.first != "" {
@@ -566,4 +570,17 @@ func runInteractive(cwd string, g global, overrides M) int {
 		}
 	}
 	return tui.Run(tui.Options{Dir: d, Cwd: cwd, First: g.first, Overrides: overrides, Resumed: resumed})
+}
+
+// wantsHelp: a subcommand asked for help must explain itself rather than start, since some (login) act at once.
+func wantsHelp(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
 }
