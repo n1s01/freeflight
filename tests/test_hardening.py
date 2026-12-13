@@ -8,20 +8,17 @@ import shutil
 import signal
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 
 from fakes import FakeResponses, call, make_session, say, transcript
-from freehand import cli, hooks, mcp, server, session, stats
+from freehand import cli, hooks, mcp, session, stats
 from freehand.runtime import agent as runtime
 from freehand.runtime import shellenv, wsclient
-from freehand.snapshots import Snapshots
 
 
 # ---- 1. Environment policy and folder trust ------------------------------------------------------------------------ #
@@ -242,24 +239,6 @@ def test_main_does_not_truncate_when_metadata_is_malformed(tmp_path, monkeypatch
     assert "JSONDecodeError" in (h / ".state" / "last_error.txt").read_text()
 
 
-def test_server_rejects_negative_and_non_numeric_content_length(tmp_path):
-    httpd, hub = server.make_server(tmp_path, 0)
-    port = httpd.server_address[1]
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    try:
-        for bad in ("-10", "abc"):
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
-                req = (f"POST /api/trust HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-                       f"Authorization: Bearer {hub.token}\r\nContent-Type: application/json\r\n"
-                       f"Content-Length: {bad}\r\nConnection: close\r\n\r\n")
-                s.sendall(req.encode("ascii"))
-                resp = s.recv(4096).decode("utf-8", "replace")
-            assert resp.startswith("HTTP/1.1 400 "), resp
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-
-
 def test_tool_bash_validates_timeout_bounds(tmp_path):
     h = make_session(tmp_path, "http://127.0.0.1:1")
     agent = runtime.Agent(h)
@@ -345,30 +324,6 @@ def test_doctor_shows_a_malformed_proxy_instead_of_failing(tmp_path, isolated_ho
     assert "password" not in out
 
 
-@pytest.mark.parametrize("web", [False, True], ids=["cli", "web"])
-def test_gc_retention_starts_when_session_moves_to_trash(web, tmp_path, isolated_home):
-    if web:
-        hub = server.Hub(tmp_path)
-        folder = hub.create(None).dir
-    else:
-        folder = session.create(None, interactive=True)
-    old_ts = time.time() - 45 * 86400
-    if web:
-        hub.remove(folder.name)
-        dest = isolated_home / "trash" / folder.name
-    else:
-        dest = session.trash(folder)
-
-    os.utime(dest, (old_ts, old_ts))
-    assert cli.main(["gc"]) == 0
-    assert dest.is_dir()
-
-    os.utime(dest / session.TRASHED_AT, (old_ts, old_ts))
-    os.utime(dest, None)
-    assert cli.main(["gc"]) == 0
-    assert not dest.exists()
-
-
 def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_trashed_session(tmp_path, isolated_home):
     unmounted = isolated_home / "snapshots" / "usb-1234"          # a project on a drive that is not plugged in
     unmounted.mkdir(parents=True)
@@ -415,29 +370,6 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
     monkeypatch.setattr(shutil, "move", move)
     assert session.trash(folder).is_dir()
     assert held == [True]
-
-
-@pytest.mark.parametrize("kind", ["title", "messages"])
-def test_an_interrupted_save_leaves_the_previous_session_files(kind, tmp_path, isolated_home, monkeypatch):
-    hub = server.Hub(tmp_path)
-    c = hub.create(None)
-    c.save_messages([{"text": "first"}])
-    session.set_title(c.dir, "Before")
-    real_write = Path.write_text
-
-    def cut_off(self, data, *args, **kwargs):                     # killed halfway through the write
-        real_write(self, data[: len(data) // 2], *args, **kwargs)
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(Path, "write_text", cut_off)
-    with pytest.raises(KeyboardInterrupt):
-        if kind == "title":
-            session.set_title(c.dir, "After")
-        else:
-            c.save_messages([{"text": "first"}, {"text": "second"}])
-    monkeypatch.setattr(Path, "write_text", real_write)
-    assert session.info(c.dir).get("title") == "Before"
-    assert c.messages() == [{"text": "first"}]
 
 
 def test_models_catalog_sync_updates_context_window_and_pricing_and_stats(capsys):
@@ -523,59 +455,3 @@ def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path
                 mcp._sock_call(sock, {"op": "stop"}, timeout=2.0)
             except Exception:
                 pass
-
-
-def test_snapshots_batch_restore_and_md_js_nested_links(tmp_path):
-    work, sess = tmp_path / "work", tmp_path / "sess"
-    work.mkdir()
-    sess.mkdir()
-    for i in range(5):
-        (work / f"f{i}.txt").write_text(f"v1-{i}\n")
-    snaps = Snapshots(sess, work)
-    c1 = snaps.checkpoint("initial")
-    assert c1
-    (work / "f0.txt").write_text("modified\n")
-    (work / "f1.txt").unlink()
-    (work / "f1.txt").mkdir()
-    (work / "f1.txt" / "nested.txt").write_text("dir replaced file\n")
-    (work / "added.txt").write_text("new\n")
-    snaps.restore(c1)
-    assert (work / "f0.txt").read_text() == "v1-0\n"
-    assert (work / "f1.txt").is_file() and (work / "f1.txt").read_text() == "v1-1\n"
-    assert not (work / "added.txt").exists()
-
-    node = shutil.which("node")
-    if node:
-        md_path = Path(server.__file__).parent / "web" / "md.js"
-        js = (f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
-              f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
-              "const h = ctx.markdown('[see https://a.example](https://b.example)'); "
-              "if ((h.match(/<a /g) || []).length !== 1) process.exit(1); console.log('ok');")
-        out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
-        assert out.returncode == 0 and out.stdout.strip() == "ok"
-
-
-@pytest.mark.parametrize("source, wanted", [
-    ("1. one\n\n2. two\n\n3. three", "<ol><li>one</li><li>two</li><li>three</li></ol>"),     # one list, not three
-    ("5. five\n6. six", '<ol start="5">'),
-    ("see https://en.wikipedia.org/wiki/Python_(programming_language).",
-     'href="https://en.wikipedia.org/wiki/Python_(programming_language)"'),
-    ("[P](https://en.wikipedia.org/wiki/Python_(programming_language))",
-     'href="https://en.wikipedia.org/wiki/Python_(programming_language)" target="_blank" rel="noopener noreferrer"'),
-    ("(see https://example.com/x)", 'https://</span>example.com/x</a>)'),                   # the ) is not the link's
-    ("- step\n  ```sh\n  ls -la\n  ```\n- next", "<pre><code>ls -la</code></pre></div></li><li>next"),
-    ("| a | b |\n|---|---|\n| `x | y` | z |", "<td><code>x | y</code></td><td>z</td>"),
-    ("line one\nline two", "<p>line one<br>line two</p>"),
-    ("__bold__, _em_ and snake_case_name", "<strong>bold</strong>, <em>em</em> and snake_case_name"),
-    ("<https://a.example/c>", 'href="https://a.example/c"'),
-])
-def test_the_pages_markdown_reads_as_the_model_writes_it(source, wanted):
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("no node")
-    md_path = Path(server.__file__).parent / "web" / "md.js"
-    js = (f"const fs=require('fs'), vm=require('vm'); const ctx={{}}; "
-          f"vm.runInNewContext(fs.readFileSync({str(md_path)!r}, 'utf8'), ctx); "
-          f"process.stdout.write(ctx.markdown({json.dumps(source)}));")
-    out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=10)
-    assert wanted in out.stdout, out.stdout

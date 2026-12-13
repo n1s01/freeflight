@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-CHECKS = ('scope', 'quality', 'core', 'browser', 'runtime-python39', 'install-script', 'desktop-dependencies')
+CHECKS = ('scope', 'quality', 'core', 'runtime-python39', 'install-script')
 
 
 def documentation(path):
@@ -138,7 +138,7 @@ def main():
         rows = ['## CI result', '', '| Check | Result |', '| --- | --- |']
         rows += [f"| {name} | {needs.get(name, {}).get('result', 'missing')} |" for name in CHECKS]
         if needs.get('scope', {}).get('outputs', {}).get('full') == 'false':
-            rows += ['', 'Documentation-only change: platform and browser jobs are intentionally skipped.']
+            rows += ['', 'Documentation-only change: platform jobs are intentionally skipped.']
         rows += ['', *(errors or ['All required checks passed.'])]
         summary = '\n'.join(rows) + '\n'
         print(summary)

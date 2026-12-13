@@ -6,9 +6,7 @@ import pytest
 from freehand import cli, modelmetadata, session, ui
 from freehand.runtime import auth, providers
 from test_provider_conformance import _dummy_agent
-import test_workbench as wb
 
-client = wb.client
 KIMI = "https://api.moonshot.ai/v1"
 
 
@@ -101,22 +99,6 @@ def test_catalog_sync_stores_the_levels_and_a_model_list_refresh_keeps_them(monk
     assert session.model_efforts({"api_base": "https://svc.example/v1"}, "m") == ["none", "high"]
 
 
-def test_the_browser_is_offered_and_may_set_only_the_efforts_of_the_model(client, monkeypatch):
-    use_kimi(effort="medium")
-    assert client.request("/api/state")[1]["efforts"] == ["low", "high", "max"]
-    sid = wb.create(client)
-    state = client.request(f"/api/sessions/{sid}")[1]["state"]
-    assert state["efforts"] == ["low", "high", "max"] and state["reasoning_effort"] == "high"
-    status, error = client.request(f"/api/sessions/{sid}/config", {"key": "reasoning_effort", "value": "medium"})
-    assert status == 409 and "low, high or max" in str(error)
-    assert client.request(f"/api/sessions/{sid}/config", {"key": "reasoning_effort", "value": "max"})[0] == 200
-    changed = client.request(f"/api/sessions/{sid}/config", {"key": "model", "value": "kimi-k2.6"})[1]["state"]
-    assert changed["efforts"] == ["none", "high"] and changed["reasoning_effort"] == "high"
-    monkeypatch.setattr(ui, "list_models", lambda cfg: ["kimi-k3.1-pro", "kimi-k2.7-code"])
-    assert client.request(f"/api/sessions/{sid}/models")[1]["efforts"] == {
-        "kimi-k3.1-pro": ["low", "high", "max"], "kimi-k2.7-code": []}
-
-
 def test_the_command_line_refuses_an_effort_the_model_does_not_take(tmp_path, monkeypatch, capsys):
     use_kimi()
     monkeypatch.chdir(tmp_path)
@@ -137,34 +119,6 @@ def test_names_said_for_the_levels():
 def test_claude_turns_thinking_off_for_none_instead_of_sending_an_effort_it_rejects(model):
     params = providers.Anthropic().params(_dummy_agent(model, "https://api.anthropic.com", effort="none"))
     assert params["thinking"] == {"type": "disabled"} and "output_config" not in params
-
-
-@pytest.mark.parametrize("effort", ["none", "high"])
-def test_mistral_medium_35_cli_accepts_documented_efforts(tmp_path, monkeypatch, effort):
-    monkeypatch.chdir(tmp_path)
-    captured = []
-
-    def run_print(task, cwd, overrides, *args, **kwargs):
-        cfg = session.new_config(cwd, interactive=False, overrides=overrides)
-        captured.append(cfg)
-        return 0
-
-    monkeypatch.setattr(cli, "run_print", run_print)
-    assert cli.main(["--provider", "openai-chat", "--api-base", "https://api.mistral.ai/v1",
-                     "--model", "mistral-medium-3.5", "--effort", effort, "-p", "hi"]) == 0
-    assert captured[0]["reasoning_effort"] == effort
-    assert session.model_efforts(captured[0]) == ["none", "high"]
-    agent = _dummy_agent(captured[0]["model"], captured[0]["api_base"], effort=effort)
-    assert providers.Chat().body(agent)["reasoning_effort"] == effort
-
-
-@pytest.mark.parametrize("effort", ["low", "medium", "xhigh", "max"])
-def test_mistral_medium_35_cli_rejects_unsupported_efforts(tmp_path, monkeypatch, capsys, effort):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "run_print", lambda *a, **kw: pytest.fail("must not start a session"))
-    assert cli.main(["--provider", "openai-chat", "--api-base", "https://api.mistral.ai/v1",
-                     "--model", "mistral-medium-3.5", "--effort", effort, "-p", "hi"]) == 2
-    assert "takes the reasoning effort none, high" in capsys.readouterr().err
 
 
 def test_mistral_medium_35_defaults_fit_without_changing_other_services(tmp_path):

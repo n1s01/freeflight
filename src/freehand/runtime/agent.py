@@ -52,6 +52,7 @@ except ImportError:
 
 try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
+    from . import opencode as _opencode
     from . import providers as _providers
     from . import compaction as _compaction
     from . import progress as _progress
@@ -59,6 +60,7 @@ try:                                   # imported as freehand.runtime.agent
     from . import calltrace as _trace
 except ImportError:                    # run as a script (container mode): its own directory holds the siblings
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import opencode as _opencode  # noqa: E402
     import auth as _auth  # noqa: E402
     import providers as _providers  # noqa: E402
     import compaction as _compaction  # noqa: E402
@@ -219,7 +221,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "shell_environment_policy": None,
     "send_reasoning": "auto",
     "request_extra": None,
-    "accounts": None,
     "retry_budget_s": None,
     "request_max_retries": 4,
     "stream_max_retries": 5,
@@ -230,9 +231,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "api_base": "OpenAI-compatible Responses API base URL including the version; POST {api_base}/responses",
         "provider": "openai-responses | anthropic | openai-chat: the API, and the native format of transcript.json",
         "api_key_env": "environment variable holding the API key; unset = no key (e.g. behind a proxy)",
-        "auth": "auto | chatgpt | api_key | google | none: auto uses the ChatGPT sign-in (`freehand login`) when there "
-                "is one, otherwise the API key from api_key_env, otherwise no Authorization header; google sends an "
-                "access token from the Google Cloud sign-in (Vertex AI)",
+        "auth": "auto | chatgpt | opencode | api_key | none: chatgpt uses the sign-in (`freehand login`), opencode "
+                "the OpenCode Go key, sent only to OpenCode",
         "stream": "stream responses as server-sent events; always on with a ChatGPT sign-in, which requires it",
         "prompt_cache_key": "send the session ID as prompt_cache_key and as the session_id header, so the provider routes "
                             "every turn of the session to the same prompt cache",
@@ -265,8 +265,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "stream_max_retries": "stream reconnection retries per transport (0-100, default 5)",
         "unbounded_connection_retries": "keep waiting for failed remote connections until cancelled",
         "stream_idle_timeout_ms": "milliseconds without response data before reconnecting (default 300000)",
-        "accounts": "gateway prefix -> one account behind it, e.g. {\"gw-\": \"team-a\"}: gw-gpt-6-astra is "
-                    "requested as gw/gpt-6-astra@team-a (LiteLLM deployment names); null = the gateway picks",
     },
 }
 
@@ -1096,12 +1094,12 @@ class Agent:
 
     # ---- model ------------------------------------------------------------------------------------------------------ #
     def credentials(self, force_refresh: bool = False) -> tuple[str | None, str]:
-        """The secret for the next call and which credential it is: "chatgpt", "google", "api_key" or "none"."""
-        if self.provider.name == _providers.COPILOT:
-            return None, "copilot"
+        """The secret for the next call and which credential it is: "chatgpt", "api_key" or "none"."""
         mode = str(self.cfg.get("auth") or "auto")
-        if mode == "google":
-            return _auth.google_token(force_refresh), "google"
+        if mode == _opencode.AUTH:
+            # the subscription's key only goes to the subscription's own address
+            key = _providers.api_key(_opencode.KEY_ENV) if _opencode.owns(self.cfg.get("api_base")) else None
+            return (key, "api_key") if key else (None, "none")
         if plan_signs(self.cfg):
             return _auth.Store().access_token(force_refresh), "chatgpt"
         if mode in ("auto", "api_key"):
@@ -1225,8 +1223,8 @@ class Agent:
         status = exc.status
         if status == 0:
             return f"No answer from {host}{retried}: {detail}"
-        if status == 401 and self.provider.name == _providers.COPILOT:
-            return "GitHub Copilot sign-in was not accepted. Run `freehand login copilot` to sign in again."
+        if status == 401 and self.cfg.get("auth") == _opencode.AUTH:
+            return f"OpenCode Go did not accept the key (HTTP 401): {detail} Run `freehand login opencode`."
         if status == 401:
             if not chatgpt and not env:
                 # nothing was sent to refuse: the provider's own key stays with the provider's own address
@@ -1286,7 +1284,7 @@ class Agent:
             except _providers.HTTPStatusError as exc:
                 self._check_cancel()
                 last = ModelError(exc.status, exc.body)
-                if exc.status == 401 and kind in ("chatgpt", "google") and not refreshed:
+                if exc.status == 401 and kind in ("chatgpt",) and not refreshed:
                     refreshed = force_refresh = True
                     continue
                 if last.code in NON_RETRYABLE_CODES:

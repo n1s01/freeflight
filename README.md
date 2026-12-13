@@ -35,8 +35,7 @@ families, it scored highest and cost least in every setting we ran, and it was f
 **Use it with a frontier model.** Freehand leaves the decisions to the model, so it pays off when the model can make
 them well: with weaker models, traditional harnesses still do better ([Results](#results)).
 
-[Quick start](#quick-start) · [Paper](https://arxiv.org/abs/2612.02442) · [Usage](docs/usage.md) · [Gateways](docs/gateway.md) ·
-[Benchmarks](docs/benchmarks.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [Paper](https://arxiv.org/abs/2612.02442) · [Usage](docs/usage.md) · [Benchmarks](docs/benchmarks.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md)
 
 > Alpha. **Freehand has no sandbox:** the model's commands run with your permissions and nothing asks first. Use a
 > container or VM for code you do not trust ([how](docs/container.md)), and read the
@@ -54,8 +53,7 @@ them well: with weaker models, traditional harnesses still do better ([Results](
 ## Install
 
 Supported platforms: **macOS and Linux**. The CLI and web interface also run in Linux under WSL2.
-**Native Windows: coming soon.** Desktop builds target macOS (Apple Silicon and Intel) and Linux (x64);
-see [desktop/README.md](desktop/README.md) for build details.
+**Native Windows: coming soon.**
 
 On macOS or Linux:
 
@@ -79,47 +77,15 @@ already have uv, the same thing is `uv tool install --python 3.12 git+https://gi
 ### Terminal
 
 ```bash
-freehand login            # Continue with ChatGPT (Plus or Pro); or an API key: freehand login openai | anthropic
+freehand login            # your ChatGPT plan; or `freehand login opencode`
 cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand web              # the same sessions in a browser window
 ```
 
 Every command, key, slash command and setting is in [docs/usage.md](docs/usage.md) and
 [docs/config.md](docs/config.md).
-
-### Desktop app (beta)
-
-<p align="center">
-  <img src="docs/assets/desktop-demo.webp" width="900" alt="The Freehand desktop app opens with its animated logo. In the textkit project, the request 'Add a word_count function to textkit.py, with tests.' GPT-6-astra reads the code, adds the function and seven tests, runs them, and reports that all 12 tests pass.">
-  <br>
-  <sub>GPT-6-astra in the desktop app, from launch. The model's 22 seconds of work play at 2× speed.</sub>
-</p>
-
-The desktop app is optional. It puts files, changes, Git and a terminal next to the conversation, and shares its
-sessions and settings with the terminal, so a session started in one continues in the other.
-
-Unsigned preview installers (macOS Apple Silicon `.dmg`/`.zip` and Linux `.AppImage`, `.deb` and `.rpm`) are
-available on [GitHub Releases](https://github.com/microsoft/FreeHand/releases). Because signed and notarized macOS
-builds are not published yet, drag **Freehand.app** into **Applications** and clear the quarantine attribute once
-before opening:
-
-```bash
-xattr -cr /Applications/Freehand.app
-```
-
-Or build it from source (Node 22.12 or later, and `freehand` from [Install](#install)):
-
-```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand/desktop
-npm install
-npm run app        # builds desktop/dist/mac-arm64/Freehand.app; `npm start` runs it without building
-```
-
-Sign in from the app, or with `freehand login`. More in [desktop/README.md](desktop/README.md),
-[docs/web-ui.md](docs/web-ui.md) and [docs/workbench.md](docs/workbench.md).
 
 ## The idea
 
@@ -152,8 +118,7 @@ Its implementation is adapted from [pi](https://github.com/badlogic/pi-mono).
 Before the task begins the model sees about 0.35K tokens and one tool. After every turn it also sees its own meter:
 context size, tokens (with the cached share), cost and elapsed time.
 
-The model-facing side stays this small on purpose. The human-facing side is complete: the desktop app (beta), a
-browser interface (`freehand web`) and a terminal interface, with streaming Markdown, interrupt, sessions and resume,
+The model-facing side stays this small on purpose. The human-facing side is complete: a terminal interface, with streaming Markdown, interrupt, sessions and resume,
 per-turn undo, model switching, cost and context display, and HTML export.
 [`freehand acp`](docs/acp.md) also exposes the same agent over ACP v1 for editors and other local clients.
 
@@ -189,18 +154,14 @@ run the benchmarks with Freehand.
 
 ## Models and providers
 
-| Provider | How to sign in |
+| Provider | Connect |
 |---|---|
-| OpenAI (default) | `freehand login`, with a ChatGPT Plus or Pro plan, or `freehand login openai` with an API key |
-| Anthropic | `freehand login anthropic`, then `freehand --provider anthropic` |
-| GitHub Copilot (experimental) | [Install the optional SDK](docs/copilot.md), then `freehand login copilot` |
-| Amazon Bedrock | `freehand login bedrock` (Claude) or `freehand login bedrock-openai`, with a Bedrock API key and a region |
-| Azure OpenAI, Claude in Microsoft Foundry | `freehand login azure` or `freehand login azure-claude`, with an API key, the resource and the deployment |
-| Google Vertex AI | `pip install 'freehand-ai[vertex]'` and `gcloud auth application-default login`, then `freehand login vertex` (Gemini) or `freehand login vertex-claude`, with the project |
-| Any OpenAI-compatible Chat Completions API | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
-| A gateway such as LiteLLM, for GPT, Claude and Gemini behind one key | [docs/gateway.md](docs/gateway.md) |
+| ChatGPT (Plus or Pro plan) | `freehand login` |
+| OpenCode Go | `freehand login opencode`, then paste your Go key |
 
-`/model` switches the model, and the provider with it, in a running session.
+`/connect` does the same inside a session. `/model` lists the models of every connected provider, fetched from the
+provider, and searches them by provider and model name (`go glm`, `chatgpt sol`). Switching keeps the conversation.
+From a shell: `freehand models "go kimi"`, `freehand --provider opencode --model glm-5.3`.
 
 ## Security
 

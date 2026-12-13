@@ -4,14 +4,13 @@ An address set for another service gets a key only when the config names the var
 """
 from __future__ import annotations
 
-import argparse
 import json
 
 import pytest
 
 from fake_providers import FakeChat
 from fakes import FakeResponses, say
-from freehand import cli, connections, session, ui
+from freehand import session
 from freehand.runtime import auth, providers
 from freehand.runtime.agent import Agent
 
@@ -122,52 +121,3 @@ def test_a_rejected_request_that_carried_no_key_says_how_to_name_one(tmp_path, k
         srv.close()
     assert status == "error" and "none was sent" in said and "--api-key-env" in said
     assert "OPENAI_API_KEY" not in said and "did not accept" not in said
-
-
-def test_listing_models_at_another_address_does_not_send_the_openai_key(keys, monkeypatch, capsys):
-    asked = []
-    monkeypatch.setattr(auth, "list_models", lambda token, base, **kw: asked.append((token, base)) or [])
-    session.save_setting("provider", "openai-chat")
-    session.save_setting("api_base", "https://models.example/v1")
-    cli.cmd_models(argparse.Namespace(provider=None, sync=False))
-    assert asked and asked[0] == (None, "https://models.example/v1")
-    session.save_setting("api_key_env", "OTHER_API_KEY")
-    cli.cmd_models(argparse.Namespace(provider=None, sync=False))
-    assert asked[-1] == (OTHER, "https://models.example/v1")
-    capsys.readouterr()
-
-
-def test_a_saved_connection_to_another_address_does_not_borrow_the_openai_key(tmp_path, keys):
-    session.save_setting("connections", {"local": {"name": "Local", "config": {
-        "provider": "openai-chat", "api_base": "http://127.0.0.1:9/v1", "model": "some-model"}}})
-    cfg = connections.picker_config("local", tmp_path)
-    assert cfg["api_key_env"] is None
-    status = connections.credential(cfg)
-    assert status["variable"] == "" and not status["ready"]
-
-
-@pytest.mark.parametrize("overrides, shown", [
-    ({"api_base": "http://127.0.0.1:4000/v1"}, "No API key via 127.0.0.1:4000: --api-key-env names one"),
-    ({"provider": "anthropic", "api_base": "http://127.0.0.1:4000"},
-     "Anthropic API · no API key via 127.0.0.1:4000: --api-key-env names one"),
-    ({"api_base": "http://127.0.0.1:4000/v1", "api_key_env": "OPENAI_API_KEY"},
-     "Using OPENAI_API_KEY in the environment via 127.0.0.1:4000"),
-    ({}, "Using OPENAI_API_KEY in the environment"),
-])
-def test_the_banner_does_not_name_a_key_that_is_not_sent(tmp_path, keys, overrides, shown):
-    agent = Agent(session.create(tmp_path, interactive=True, overrides=overrides))
-    agent.start()
-    assert ui.plan_text(agent) == shown
-
-
-def test_a_key_typed_for_another_address_is_not_saved_over_the_openai_key(keys):
-    auth.Store().set_api_key("OPENAI_API_KEY", OPENAI)
-    custom = {"provider": "openai-chat", "api_base": "https://models.example/v1", "model": "some-model"}
-    saved = connections.mutate({"operation": "save", "name": "Example", "key": OTHER, "config": custom})
-    kept = auth.Store().api_keys()
-    assert kept["OPENAI_API_KEY"] == OPENAI                  # a connection of its own keeps a key of its own
-    assert kept[f"FREEHAND_CONNECTION_{saved['id'].upper()}_API_KEY"] == OTHER
-    # the settings in use have no name of their own to save it under: asked for, not borrowed from OpenAI
-    with pytest.raises(connections.WorkbenchError, match="Name the environment variable"):
-        connections.mutate({"operation": "save", "id": "current", "name": "Current", "key": OTHER, "config": custom})
-    assert auth.Store().api_keys()["OPENAI_API_KEY"] == OPENAI

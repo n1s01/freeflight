@@ -267,28 +267,3 @@ def test_a_failing_command_is_said_and_a_typo_is_not_turned_into_another_command
         drv.quit()
     finally:
         srv.close()
-
-
-def test_a_model_name_the_service_does_not_list_is_asked_about_not_saved(tmp_path):
-    srv = FakeResponses([])
-    try:
-        session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
-        drv.app.models = lambda: ["gpt-5", "gpt-5-mini"]
-        before = drv.app.agent.cfg["model"]
-        drv.send("/model gpt-5-mnii\r")
-        wait_until(lambda: not drv.app.prompt.app.is_running, what="the question")   # a picker, over the input
-        time.sleep(0.3)
-        drv.send("\r")                                               # the closest name
-        wait_until(lambda: drv.app.agent.cfg["model"] == "gpt-5-mini", what="the name meant")
-        wait_until(lambda: drv.app.prompt.app.is_running, what="the prompt")
-        drv.send("/model bogus-xyz\r")
-        wait_until(lambda: not drv.app.prompt.app.is_running, what="the second question")
-        time.sleep(0.3)
-        drv.send("\x1b")                                             # Esc: as it was
-        wait_until(lambda: drv.app.prompt.app.is_running, what="the prompt")
-        assert drv.app.agent.cfg["model"] == "gpt-5-mini" and session.load_settings().get("model") != "bogus-xyz"
-        assert before != "bogus-xyz"
-        drv.quit()
-    finally:
-        srv.close()

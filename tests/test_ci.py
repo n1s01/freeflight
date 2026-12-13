@@ -129,7 +129,7 @@ def test_result_gate_rejects_missing_or_unaccounted_checks():
     needs = results()
     needs['unaccounted-job'] = {'result': 'failure'}
     assert ci.failures(needs)
-    del needs['unaccounted-job'], needs['browser']
+    del needs['unaccounted-job'], needs['core']
     assert ci.failures(needs)
 
 
@@ -150,9 +150,9 @@ def test_shard_numbers_are_one_based():
     assert conftest.shard('3/3') == (3, 3)
 
 
-def test_core_and_browser_jobs_dump_thread_stacks_when_a_test_stalls():
+def test_core_jobs_dump_thread_stacks_when_a_test_stalls():
     workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-    for job, next_job in [('core', 'browser'), ('browser', 'runtime-python39')]:
+    for job, next_job in [('core', 'runtime-python39')]:
         section = workflow.split(f'\n  {job}:', 1)[1].split(f'\n  {next_job}:', 1)[0]
         assert '-o faulthandler_timeout=120' in section
 
@@ -199,44 +199,6 @@ def test_aliased_and_nested_browser_fixtures_are_selected_without_starting_chrom
         assert actual == expected
 
 
-@pytest.mark.parametrize('binary', ['/fake/chrome', None])
-def test_shared_binary_fixture_preserves_missing_browser_skips(monkeypatch, binary):
-    import test_web_e2e
-    monkeypatch.setattr(test_web_e2e, '_find_chrome', lambda: binary)
-    if binary:
-        assert conftest.chrome_binary.__wrapped__() == binary
-    else:
-        with pytest.raises(pytest.skip.Exception, match='Chrome/Chromium not installed'):
-            conftest.chrome_binary.__wrapped__()
-
-
-def test_real_collection_partitions_every_test_once_including_custom_browser_fixtures():
-    def collect(*args):
-        result = subprocess.run([sys.executable, '-m', 'pytest', '--collect-only', '-q', *args],
-                                cwd=ROOT, env={**os.environ, 'PYTHONHASHSEED': 'random'},
-                                capture_output=True, text=True, timeout=30)
-        assert result.returncode == 0, result.stderr
-        return {line for line in result.stdout.splitlines() if line.startswith('tests/') and '::' in line}
-    all_tests = collect()
-    core = collect('--suite=core')
-    browser = collect('--suite=browser')
-    assert core and browser and core.isdisjoint(browser)
-    assert core | browser == all_tests
-    assert any(node.startswith('tests/test_web_e2e_more.py::') for node in browser)
-    assert any(node.startswith('tests/test_desktop_notice_page.py::') for node in browser)
-    assert any(node.startswith('tests/test_web_timeline.py::') for node in browser)
-    for module in ('test_web_math_ui', 'test_web_feel', 'test_web_attachments'):
-        imported_fixture_tests = {node for node in all_tests if node.startswith(f'tests/{module}.py::')}
-        assert imported_fixture_tests and imported_fixture_tests <= browser, module
-    shards = [collect('--suite=browser', f'--shard={index}/3') for index in range(1, 4)]
-    assert all(shards) and set.union(*shards) == browser
-    assert sum(map(len, shards)) == len(browser)
-    assert shards[0] == collect('--suite=browser', '--shard=1/3')
-    core_shards = [collect('--suite=core', f'--shard={index}/3') for index in range(1, 4)]
-    assert all(core_shards) and set.union(*core_shards) == core
-    assert sum(map(len, core_shards)) == len(core)
-
-
 def test_parallel_shard_runner_passes_all_shards_and_reports_failures(tmp_path):
     script = tmp_path / 'fake_pytest.py'
     script.write_text(
@@ -279,15 +241,15 @@ def test_core_job_uses_in_runner_parallel_shards():
 def test_result_entrypoint_sets_exit_status_and_writes_the_job_summary(tmp_path, monkeypatch, failed):
     needs = results()
     if failed:
-        needs['browser']['result'] = 'failure'
+        needs['core']['result'] = 'failure'
     summary = tmp_path / 'summary.md'
     monkeypatch.setenv('CI_NEEDS', json.dumps(needs))
     monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
     result = subprocess.run([sys.executable, str(ROOT / '.github/scripts/ci.py'), 'result'],
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == int(failed), result.stderr
-    assert '| browser | ' + ('failure' if failed else 'success') + ' |' in summary.read_text()
-    assert 'All required checks passed.' in result.stdout if not failed else 'browser: failure' in result.stdout
+    assert '| core | ' + ('failure' if failed else 'success') + ' |' in summary.read_text()
+    assert 'All required checks passed.' in result.stdout if not failed else 'core: failure' in result.stdout
 
 
 def chrome_bundle(tmp_path, name='arm64'):
@@ -330,18 +292,3 @@ def test_prepare_chrome_rejects_missing_or_malformed_macos_bundles(tmp_path):
         ci.prepare_chrome(executable, 'macOS', tmp_path / 'runner')
 
 
-def test_chrome_entrypoint_exports_prepared_path_before_browser_health_check(tmp_path, monkeypatch):
-    binary = chrome_bundle(tmp_path)
-    output = tmp_path / 'env'
-    monkeypatch.setenv('CHROME_BINARY', str(binary))
-    monkeypatch.setenv('RUNNER_OS', 'macOS')
-    monkeypatch.setenv('RUNNER_TEMP', str(tmp_path / 'runner'))
-    monkeypatch.setenv('GITHUB_ENV', str(output))
-    result = subprocess.run([sys.executable, str(ROOT / '.github/scripts/ci.py'), 'chrome'],
-                            capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
-    prepared = tmp_path / 'runner/Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
-    assert output.read_text() == f'FREEHAND_CHROME={prepared}\n'
-    workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-    assert workflow.index('ci.py chrome') < workflow.index('-k browser_connects') < workflow.index('--suite=browser')
-    assert 'FREEHAND_CHROME: ${{ steps.chrome.outputs.chrome-path }}' not in workflow

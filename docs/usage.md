@@ -89,7 +89,7 @@ sharing.
 
 | Command | What it does |
 |---|---|
-| `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` also takes a name it does not list |
+| `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` searches every connected provider's models by provider and model name |
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
 | `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freehand/trash`) |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
@@ -105,8 +105,8 @@ sharing.
 | `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
 | `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
-| `/login` | continue with ChatGPT or paste an API key (typed unseen) |
-| `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
+| `/connect`, `/login` | connect ChatGPT or paste an OpenCode Go key (typed unseen) |
+| `/logout` | disconnect a provider |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
 With `auto`, supported terminals notify Freehand when their appearance changes. Other terminals are detected at
@@ -173,105 +173,6 @@ context before that, and a session without servers starts as it always did.
 
 A server is started (or connected to) for each call, with your permissions, like any other command. Tools are all
 this client asks a server for; a server's own requests (sampling, roots, elicitation) are declined. A repository cannot add servers.
-
-## In a browser, and the desktop app
-
-```bash
-freehand web              # opens http://127.0.0.1:<port>/ in your browser; Ctrl-C stops it
-freehand web --no-open --port 8123
-```
-
-These are the same sessions as in the terminal: one started here continues there with `freehand --resume`, and the
-other way round. The page is its own interface, not the terminal's redrawn.
-See also the [interface controls guide](web-ui.md) for previews, code wrapping and panel shortcuts:
-
-- **Conversations.** Use `+` beside **Conversations** to start without a project, or choose **No project** from
-  **Work in** on the welcome page. The desktop app starts here when it has no saved selection; `freehand web` still
-  starts in the folder you launched it from. No directory is created until you start a session. Each new session gets
-  `~/.freehand/workspaces/<session-id>/` as its working directory (`$FREEHAND_HOME/workspaces/` with a custom home).
-  Its files persist across restarts. These sessions appear directly in **Conversations**, separate from
-  **Projects**. The session menu's **Copy working directory** gives you the path. Forks share that directory, just as
-  project sessions share a folder; deleting a conversation or running `freehand gc` does not delete these files.
-  Remove a workspace yourself when you no longer need it. Commands still run with your permissions, not in a sandbox.
-- **Files in replies.** Click a local Markdown link (`[review](output/review.pdf)`) to open a document in its
-  default application. Use the `⋯` next to it, or right-click it, for **Show in Finder** (macOS), **Open in Preview**
-  (PDFs and images on macOS), **Preview in sidebar**, **Download**, and **Copy path**. Images in replies also
-  have the right-click menu. Sidebar previews are read-only, with file tabs and Markdown source/rendered modes.
-  Relative paths use that session's working directory, including **No project**; saved conversations work too.
-  Paths with spaces can use angle brackets (`[review](<output/review draft.pdf>)`) or URL encoding (`%20`).
-  Files must be in the working directory, the session directory, or a system temporary directory. Missing files
-  show an error. Scripts, executables and unknown file types can be revealed or downloaded, not launched from a
-  reply. Downloads are limited to 100 MB. Native actions run on the machine hosting Freehand, even in a browser.
-- **The conversation.** Your messages, the model's replies as Markdown, and between them the model's work: what
-  it thought, as quieter text (`show_thinking` makes that one line each to open, or hides it), and each run of
-  commands as one line ("Ran 6 commands · 1 failed") that opens to the commands and their output as it comes.
-  Where the model edited its own context, a rule crosses the conversation and says by how much; while a command
-  that names the transcript runs, the rule says "The model is editing its context".
-  While the model works, the line above the input says so ("Thinking", "Working", "Writing") and the input's
-  edge breathes. When the turn is over, all of that folds into one line above the answer ("Worked for 2m 10s ·
-  14 commands"), which opens again on a click.
-- **What changed.** A chip in the header says how many files changed since your last message (since the one before
-  it after an undo), even while the model works; it opens the diff, with "Undo these" (the terminal's `/undo`).
-  **Split** compares old/new side by side; **Wrap** wraps long lines. Files can fold independently, and live
-  refresh keeps the reading position. Panels can be resized by dragging their separators (arrow keys also work).
-  Beside a narrow window's conversation the diff takes the sidebar's place; a click beside it closes it.
-- **Going back.** Hover one of your messages: "back to here" rewinds the conversation, the files, or both, and
-  puts the message back in the input with its images (the terminal's Esc Esc), to change and send again.
-- **The model's context.** "Look inside the model's context" in the session's menu (`…`, which also says how full
-  the context is and what the session has cost) opens the transcript the model reads and edits, item by item with
-  its share of the tokens. It is for looking; nothing there changes it.
-- **The input.** `/` lists the commands, `@` finds a file, `!command` runs in your own shell and shares the output
-  with your next message (`!!command` does not share), images are pasted, dropped or attached; a text file attached
-  or dropped goes with the message as a fenced block. In the desktop app, other files appear as removable cards
-  with their name, type, size and an optional native preview; the model receives the local path. Hold Shift while
-  dropping to insert an editable path instead. Your own commands (below) are listed after `/`. Enter while the
-  model works sends the message to its next step, or, with a GPT-6 model at OpenAI, steers the response it is
-  writing (below). Cmd/Ctrl-Enter queues a separate follow-up until the turn finishes; Shift-Enter adds a new line,
-  and Esc stops the model. A queued message can be taken back ("take back") until the model reads it;
-  ones a stop left unsent come back into the input. ↑ and ↓ go through what you sent, as in the terminal. What you
-  type stays in the input when you pick a model, switch sessions or reload, and anything that comes back to the
-  input (a rewound message, a suggestion) goes before it, never in its place, and Cmd+Z takes it back. A failed
-  turn has "Try again", which sends the message once more. A word after `/` that is no command stays in the input
-  to correct; a path such as `/usr/local/bin …` is sent. `!command` says it is running, and Esc stops it. Esc keeps
-  what the model had written of its reply, for it to go on from. Math in replies ($…$, $$…$$, \(…\), \[…\]) is
-  set as math.
-- **Model and effort.** The chip by the send button opens one panel: type to narrow the models (a name the
-  service does not list can still be used), ↑ ↓ and Enter pick one, and the reasoning effort is under them. The list
-  is fetched when the page opens and kept, so the panel does not wait for a gateway. A model's star (⌘D for the
-  highlighted one) keeps it among the favorites; favorites and recent choices are kept in this browser, separately
-  from model configuration.
-- **Finding things.** ⌘K opens a switcher for sessions (including their contents), projects and existing interface
-  actions; the shortcut button beside Settings opens it too. In the desktop app ⌘F finds
-  words in the conversation, opening folded work where they are (⌘G for the next). ⇧⌘O starts a new session in a
-  browser, which keeps ⌘N for itself.
-- **Settings.** General (how the model's thinking shows, the editor files open in, a notification when a reply is
-  ready while you are elsewhere), Appearance (light or dark, type, density, language), Shortcuts, Models (sign in
-  with ChatGPT or save an API key), Context, MCP servers (add, check, remove), Skills, Usage, Workspaces, Trash,
-  Advanced (the defaults new conversations start with) and About.
-- **Projects.** The sidebar lists the folders you have worked in, each with its sessions. `+` beside "Projects"
-  adds a folder; `+` beside a project starts a session in it; its menu takes it off the list (the sessions stay,
-  and working there again brings it back). "New conversation" starts one in the project you are in.
-- **Sessions.** Search (the magnifier, across Conversations and Projects; it finds projects by name too), rename
-  (F2, or Enter on the title), pin to the top, archive (off the list; the Conversations or project menu lists them,
-  and search still finds them),
-  export as a web page or Markdown, delete (the session moves to `~/.freehand/trash/`; nothing is erased). A
-  session the terminal or another window is working on shows the work as it happens; what you send meanwhile waits
-  in the input. With notifications on, a session that finishes in the background says so, and the tab's title
-  starts with ● while one works.
-
-Keys: `⌘N` / `Ctrl+N` new session, `⌘K` search sessions, `⌘B` the sidebar, `⌘/` every key, `⌘,` settings, `F2`
-rename.
-
-Not there: editing the transcript by hand (`/context` in the terminal opens it in your editor).
-
-The server listens on 127.0.0.1 only and answers only requests that carry the token in the address it printed (the
-page keeps it in this origin's storage, not a cookie). Anyone who has that address while the server runs can run
-commands as you, so do not share it, and do not put the port behind a proxy.
-
-The desktop app in [`desktop/`](../desktop/README.md) is a window around this page, with the system's folder dialog,
-an application menu, and a mark in the Dock when a turn ends in the background. Its server keeps running when the
-app quits, so turns that are running carry on, and the app shows them when it opens again; the server ends by itself
-after ten minutes with nothing running and no window open.
 
 ## Headless runs
 

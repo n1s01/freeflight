@@ -41,12 +41,13 @@ from typing import Any, Callable, Iterator
 
 try:                                   # imported as freehand.runtime.providers
     from . import auth as _auth
+    from . import opencode as _opencode
     from .calltrace import mark_cache_points
 except ImportError:                    # run as a script (container mode)
     import auth as _auth  # noqa: E402
+    import opencode as _opencode  # noqa: E402
     from calltrace import mark_cache_points  # noqa: E402
 
-COPILOT = "copilot"
 RESPONSES, ANTHROPIC, CHAT = "openai-responses", "anthropic", "openai-chat"
 
 
@@ -165,6 +166,12 @@ def _retry_after(headers: Any) -> float | None:
         except (TypeError, ValueError, OverflowError):
             return None
     return max(0.0, seconds) if math.isfinite(seconds) else None
+
+
+def _opencode_headers(agent: Any) -> dict[str, str]:
+    if agent.cfg.get("auth") != _opencode.AUTH:
+        return {}
+    return _opencode.headers(agent.meta["session_id"], agent.user_agent)
 
 
 def response_timeout(agent: Any) -> float:
@@ -322,7 +329,7 @@ class Responses:
                  for it in self.sendable(agent.items)]
         effort = cfg.get("reasoning_effort") or "medium"
         body: dict[str, Any] = {
-            "model": deployment(cfg["model"], cfg.get("accounts")), "instructions": agent.prompt, "input": items, "tools": agent.tools,
+            "model": cfg["model"], "instructions": agent.prompt, "input": items, "tools": agent.tools,
             "parallel_tool_calls": bool(cfg.get("parallel_tool_calls", True)),
             "reasoning": {"effort": effort},
             "store": False, "include": ["reasoning.encrypted_content"],
@@ -348,6 +355,7 @@ class Responses:
             # Session affinity. Without this header the ChatGPT sign-in route sent each call to a different cache:
             # 0 of 4 calls hit it on a 8K-token prefix; with it, 98% of the prefix was cached (2026-10-11).
             headers["session_id"] = str(uuid.UUID(agent.meta["session_id"]))
+        headers.update(_opencode_headers(agent))
         url = str(cfg["api_base"]).rstrip("/") + "/responses"
         agent.sending(body, "input")
         if self.steerable(agent):
@@ -1036,14 +1044,18 @@ class Chat:
         if "openrouter.ai" in host and ("anthropic/" in raw or slug.startswith("claude-")):
             messages = _chat_mark_anthropic_cache(messages)
         stream = bool(cfg.get("stream", True))
-        body: dict[str, Any] = {"model": deployment(cfg["model"], cfg.get("accounts")), "messages": messages,
+        body: dict[str, Any] = {"model": cfg["model"], "messages": messages,
                                 "tools": self.tools(agent.tools), "stream": stream}
         if stream and not getattr(agent, "_no_stream_options", False):
             body["stream_options"] = {"include_usage": True}
         if cfg.get("max_output_tokens"):
             key = "max_completion_tokens" if slug.startswith(("o1", "o3", "o4", "gpt-5", "gpt-6")) else "max_tokens"
             body[key] = int(cfg["max_output_tokens"])
-        body.update(_chat_effort(cfg.get("reasoning_effort"), host, slug))
+        effort = cfg.get("reasoning_effort")
+        if cfg.get("auth") == _opencode.AUTH:      # one field name for every model there, whoever made it
+            body.update({"reasoning_effort": str(effort)} if effort else {})
+        else:
+            body.update(_chat_effort(effort, host, slug))
         body.update(cfg.get("request_extra") or {})            # explicit user fields always win
         return body
 
@@ -1056,6 +1068,7 @@ class Chat:
             headers["Authorization"] = f"Bearer {token}"
         if "openrouter.ai" in (urllib.parse.urlparse(str(agent.cfg["api_base"])).hostname or "").lower():
             headers["x-session-id"] = str(uuid.UUID(agent.meta["session_id"]))
+        headers.update(_opencode_headers(agent))
         url = str(agent.cfg["api_base"]).rstrip("/") + "/chat/completions"
         body = self.body(agent)
         agent.sending(body, "messages")
@@ -1199,18 +1212,6 @@ def claude_name(model: Any) -> str:
     return name[i:] if i >= 0 else name
 
 
-def deployment(model: Any, accounts: Any) -> str:
-    """The name a request carries for *model*. *accounts* (config "accounts") maps a gateway prefix to one account
-    behind it; LiteLLM names that deployment <prefix without its dash>/<model>@<account>:
-    {"gw-": "team-a"} sends gw-gpt-6-astra as gw/gpt-6-astra@team-a. Everything else (display, price,
-    context window) keeps the configured name; a model under no listed prefix goes as it is."""
-    name = str(model or "")
-    for prefix, account in (accounts or {}).items() if isinstance(accounts, dict) else ():
-        if prefix and account and name.startswith(prefix) and len(name) > len(prefix):
-            return f"{prefix.rstrip('-')}/{name[len(prefix):]}@{account}"
-    return name
-
-
 def takes_system(model: str) -> bool:
     name = claude_name(model).lower()
     return name.startswith(SYSTEM_MESSAGES) or bool(
@@ -1222,30 +1223,20 @@ NO_ADAPTIVE_THINKING = ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-
                         "claude-sonnet-4-0", "claude-3")
 
 
-VERTEX = re.compile(r"(?P<root>https?://[^/]+/v1)/projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/?")
-
-
 def anthropic_client(api_key: str, base_url: str, max_retries: int = 0, timeout: float = 300,
-                     google: bool = False) -> Any:
-    """An SDK client. Loopback addresses (a local gateway, a test double) never go through a proxy: the SDK mounts the
-    system proxy for every host, and unlike urllib it ignores the macOS proxy exception list, so 127.0.0.1 would be
-    sent to the proxy. A mount of None is httpx's own "no proxy" rule (the same one NO_PROXY produces).
+                     headers: dict[str, str] | None = None) -> Any:
+    """An SDK client. Loopback addresses (a test double) never go through a proxy: the SDK mounts the system proxy for
+    every host, and unlike urllib it ignores the macOS proxy exception list, so 127.0.0.1 would be sent to the proxy. A
+    mount of None is httpx's own "no proxy" rule (the same one NO_PROXY produces).
 
-    *google*: *api_key* is a Google access token and *base_url* a Vertex AI location
-    (https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>); the SDK's Vertex client puts
-    the model in the path and the API version in the body."""
+    *headers*: OpenCode Go's session headers; with them the key goes as a bearer token, as that service asks."""
     import anthropic
     kwargs: dict[str, Any] = {"base_url": base_url, "max_retries": max_retries, "timeout": timeout}
     if urllib.parse.urlsplit(base_url).hostname in ("127.0.0.1", "localhost", "::1"):
         kwargs["http_client"] = anthropic.DefaultHttpxClient(
             mounts={"all://127.0.0.1": None, "all://localhost": None, "all://[::1]": None})
-    vertex = VERTEX.fullmatch(base_url) if google else None
-    if google and not vertex:
-        raise ValueError(f"{base_url} is not a Vertex AI address like "
-                         "https://aiplatform.googleapis.com/v1/projects/<project>/locations/global")
-    if vertex:
-        return anthropic.AnthropicVertex(access_token=api_key, project_id=vertex["project"],
-                                         region=vertex["location"], **{**kwargs, "base_url": vertex["root"]})
+    if headers:
+        return anthropic.Anthropic(auth_token=api_key, api_key=None, default_headers=headers, **kwargs)
     return anthropic.Anthropic(api_key=api_key, **kwargs)
 
 
@@ -1514,11 +1505,14 @@ class Anthropic:
             system and (i + 1 == len(messages) or messages[i + 1].get("role") == "assistant")) else m
             for i, m in enumerate(messages)]
         params: dict[str, Any] = {
-            "model": deployment(model, cfg.get("accounts")), "max_tokens": max_tokens, "system": agent.prompt, "messages": messages,
+            "model": model, "max_tokens": max_tokens, "system": agent.prompt, "messages": messages,
             "tools": self.tools(agent.tools), "cache_control": {"type": "ephemeral"},
         }
         effort = str(cfg.get("reasoning_effort") or "medium")
-        if not old and effort in ("none", "off"):    # Claude has no "none" effort: thinking is turned off instead
+        if agent.cfg.get("auth") == _opencode.AUTH and "claude-" not in model:
+            if effort in _opencode.model(model).get("efforts", ()):
+                params["output_config"] = {"effort": effort}
+        elif not old and effort in ("none", "off"):    # Claude has no "none" effort: thinking is turned off instead
             params["thinking"] = {"type": "disabled"}
         elif not old:
             thinking: dict[str, Any] = {"type": "adaptive"}
@@ -1541,7 +1535,7 @@ class Anthropic:
             need = f"set {env}" if env else 'name the variable that holds the key for this address ("api_key_env")'
             raise HTTPStatusError(401, json.dumps({"error": {"type": "authentication_error", "message": need}}))
         client = anthropic_client(token, str(agent.cfg.get("api_base") or self.api_base),
-                                  timeout=response_timeout(agent), google=agent.cfg.get("auth") == "google")
+                                  timeout=response_timeout(agent), headers=_opencode_headers(agent) or None)
         params = self.params(agent)
         points = self.cache_points(agent.request_ends, params["messages"])
         agent.sending(params, "messages", points)  # the SDK's own serialization may differ from json.dumps(params)
@@ -1630,54 +1624,7 @@ class Anthropic:
             agent._check_cancel()
 
 
-class Copilot(Chat):
-    """Official SDK inference, using Chat-shaped editable history and Freehand-owned tool execution."""
-
-    name = COPILOT
-    api_base = "https://api.githubcopilot.com"
-    api_key_env = "COPILOT_GITHUB_TOKEN"
-
-    def __init__(self) -> None:
-        self.bridge = None
-
-    def close(self) -> None:
-        if self.bridge is not None:
-            self.bridge.close()
-
-    def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
-        try:
-            from . import copilot
-        except ImportError:
-            import copilot
-        cfg = agent.cfg
-        if (cfg.get("gateway") or (cfg.get("api_base") or self.api_base).rstrip("/") != self.api_base
-                or cfg.get("auth") not in (None, "auto") or cfg.get("request_extra")
-                or cfg.get("max_output_tokens")):
-            raise HTTPStatusError(400, "Copilot uses the official SDK sign-in; custom endpoints, authentication "
-                                  "modes, request_extra and max_output_tokens are not supported.")
-        if self.bridge is None:
-            self.bridge = copilot.Bridge()
-        body = {"model": cfg["model"], "prompt": agent.prompt, "items": agent.items, "tools": agent.tools,
-                "effort": cfg.get("reasoning_effort")}
-        agent.sending(body, "items")
-        agent._last_transport = "copilot-sdk"
-        agent._resp = self.bridge
-
-        def notify(message: dict[str, Any]) -> None:
-            if message.get("event"):
-                agent._response_started = True
-                agent._on_stream(message["event"], message.get("data") or {})
-        try:
-            return self.bridge.request("call", body, timeout=response_timeout(agent), notify=notify,
-                                       check=agent._check_cancel)
-        except copilot.CopilotError as exc:
-            agent._check_cancel()
-            raise HTTPStatusError(exc.status, str(exc)) from None
-        finally:
-            agent._resp = None
-
-
-PROVIDERS = {RESPONSES: Responses, CHAT: Chat, ANTHROPIC: Anthropic, COPILOT: Copilot}
+PROVIDERS = {RESPONSES: Responses, CHAT: Chat, ANTHROPIC: Anthropic}
 
 
 # ---- switching APIs mid-session (/model across Responses, Anthropic Messages and Chat Completions) ----------------- #
@@ -1887,9 +1834,9 @@ def convert(items: list[dict[str, Any]], src: str, dst: str) -> list[dict[str, A
     if src == dst and src in PROVIDERS:
         return items
     to_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_responses,
-               CHAT: chat_to_responses, COPILOT: chat_to_responses}.get(src)
+               CHAT: chat_to_responses}.get(src)
     from_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_anthropic,
-                 CHAT: responses_to_chat, COPILOT: responses_to_chat}.get(dst)
+                 CHAT: responses_to_chat}.get(dst)
     return from_resp(to_resp(items)) if to_resp and from_resp else None
 
 def get(name: str | None) -> Any:

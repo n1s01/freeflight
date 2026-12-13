@@ -8,14 +8,9 @@ import pytest
 
 from fake_ws import FakeResponsesWS
 from fakes import FakeResponses, load_runtime, make_session, meta, say, send_json
-from freehand import session
 from freehand.runtime import providers
-from test_connections import add, post, state
 from test_provider_conformance import _dummy_agent
 from test_runtime import serve
-import test_workbench as wb
-
-client = wb.client
 
 
 @pytest.mark.parametrize("plan", [False, True])
@@ -106,53 +101,3 @@ def test_rejected_tier_does_not_retry_downgrade_or_switch_credentials(tmp_path, 
     assert headers == ["Bearer " + ("fixture-plan-token" if auth == "chatgpt" else "fixture-api-key")]
     assert json.loads((h / "config.json").read_text())["service_tier"] == "priority"
     assert "service_tier priority is not supported" in meta(h)["finish_summary"]
-
-
-@pytest.mark.parametrize("default", [None, "priority"])
-def test_tier_model_overrides_restore_connection_default(client, default):
-    cfg = {"provider": "openai-responses", "model": "custom-a", "service_tier": default,
-           "model_options": {"custom-a": {"service_tier": "default"}, "custom-b": {"service_tier": "flex"},
-                             "custom-c": {"service_tier": None}}}
-    add(client, config=cfg, default=True)
-    c = client.hub.controller(wb.create(client))
-    assert c.agent.cfg["service_tier"] == "default"
-    for model, tier in [("custom-b", "flex"), ("other", default), ("custom-c", default), ("custom-a", "default")]:
-        c.configure("model", model)
-        assert c.agent.cfg["service_tier"] == tier
-    assert c.agent.cfg["model_defaults"]["service_tier"] == default
-
-
-def test_tier_profiles_and_advanced_clear_do_not_change_existing_session(client):
-    cfg = {"provider": "openai-responses", "model": "custom", "service_tier": "priority"}
-    a = add(client, "A", cfg, default=True)
-    c = client.hub.controller(wb.create(client))
-    before = dict(c.agent.cfg)
-    b = add(client, "B", {"provider": "openai-responses", "model": "custom"})
-    for cid, tier in [(b, None), (a, "priority"), (b, None), (a, "priority")]:
-        assert post(client, operation="activate", id=cid)[0] == 200
-        assert session.new_config(client.hub.cwd, interactive=True).get("service_tier") == tier
-    assert wb.get(client, "advanced")[1]["values"]["service_tier"] == "priority"
-    assert wb.post(client, "advanced", values={"service_tier": None})[0] == 200
-    assert "service_tier" not in session.read_settings()
-    assert "service_tier" not in next(p for p in state(client)["items"] if p["id"] == a)["config"]
-    assert c.agent.cfg == before
-    for provider in ("anthropic", "openai-chat"):
-        session.save_setting("service_tier", "priority")
-        assert "service_tier" not in session.new_config(client.hub.cwd, interactive=True,
-                                                       overrides={"provider": provider})
-
-
-@pytest.mark.parametrize("tier", [True, 123, [], {}, "", " priority", "priority\n", "a" * 101])
-@pytest.mark.parametrize("override", [False, True])
-def test_invalid_tiers_fail_before_saving(client, tier, override):
-    setting = {"service_tier": tier}
-    values = {"model_options": {"custom": setting}} if override else setting
-    before = session.read_settings()
-    assert wb.post(client, "advanced", values={"model": "not-saved", **values})[0] == 400
-    assert post(client, name="Not saved", config={"provider": "openai-responses", **values})[0] == 400
-    assert session.read_settings() == before
-
-
-def test_future_tier_name_is_not_rewritten(client):
-    assert wb.post(client, "advanced", values={"service_tier": "future-tier"})[0] == 200
-    assert session.new_config(client.hub.cwd, interactive=False)["service_tier"] == "future-tier"

@@ -8,12 +8,8 @@ import sys
 
 import pytest
 
-from freehand import modelmetadata, session, ui
+from freehand import modelmetadata, session
 from freehand.runtime import auth
-import test_workbench as wb
-from test_connections import add
-
-client = wb.client
 
 
 def catalog_entry(context=96000, output=12000, **extra):
@@ -109,22 +105,6 @@ def test_sync_uses_same_capabilities_and_keeps_price_support(monkeypatch):
         "context_window": 96000, "max_output_tokens": 12000,
         "input_modalities": ["image", "text"], "reasoning": True}
     assert session.models_cache()["models"]["metadata-test"]["pricing"]["input"] == 2e-6
-
-
-def test_metadata_endpoint_is_local_read_only_and_discovery_keeps_its_id_list(client, monkeypatch):
-    monkeypatch.setattr(modelmetadata, "bundled", lambda: {"coder": {"context_window": 96000}})
-    monkeypatch.setattr(auth, "get_json", lambda *a, **kw: pytest.fail("must not fetch a catalog or call a model"))
-    before = session.read_settings()
-    assert wb.get(client, "model-metadata", model="coder")[1] == {
-        "model": "coder", "metadata": {"context_window": 96000}}
-    assert wb.get(client, "model-metadata", model="unknown")[1]["metadata"] == {}
-    assert wb.get(client, "model-metadata", model="x" * 501)[0] == 400
-    assert session.read_settings() == before
-    cid = add(client)
-    monkeypatch.setattr(ui, "list_models", lambda cfg: ["coder", "unknown"])
-    result = wb.post(client, "connection-models", id=cid)[1]
-    assert result["models"] == ["coder", "unknown"]
-    assert result["metadata"] == {"coder": {"context_window": 96000}, "unknown": {}}
 
 
 def test_bundle_lookup_returns_independent_values_and_missing_snapshot_is_optional(monkeypatch):

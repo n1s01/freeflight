@@ -69,23 +69,6 @@ def test_shortcuts_can_be_paged_in_a_small_terminal(tmp_path, isolated_home):
         term.close()
 
 
-def test_small_terminal_setup_reaches_every_choice_and_shows_how_to_cancel(tmp_path, isolated_home):
-    session.set_trust(tmp_path, True)
-    session.save_setting("theme", "dark")
-    term = Pty([], tmp_path, environment(tmp_path, isolated_home), cols=40, rows=12)
-    try:
-        term.wait_for("Set up Freehand")
-        term.wait_for("esc cancel")
-        term.send("\x1b[B" * 3)
-        term.wait_for("❯ Another service")
-        term.send("\x1b")
-        term.wait_for("Ask anything")
-        term.send("\x04")
-        assert term.wait_exit() == 0 and "Traceback" not in term.text
-    finally:
-        term.close()
-
-
 def test_a_task_after_freehand_is_the_first_message(tmp_path, isolated_home):
     # `freehand "fix the test"`, as `claude "..."` starts: the session opens and the message is sent at once.
     work = tmp_path / "work"

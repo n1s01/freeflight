@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import io
 import json
-import stat
 import sys
 
 import pytest
@@ -11,7 +10,7 @@ import pytest
 from fakes import FakeResponses, call, meta, say
 from repl_driver import Driver, wait_until
 from freehand import cli, session
-from freehand.runtime import auth, providers
+from freehand.runtime import auth
 
 
 # ---- settings ------------------------------------------------------------------------------------------------------ #
@@ -46,13 +45,12 @@ def test_a_setting_is_saved_next_to_the_others(isolated_home):
 
 # ---- credentials --------------------------------------------------------------------------------------------------- #
 def test_print_mode_without_credentials_says_how_to_get_them_and_sends_nothing(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
     assert cli.main(["-p", "say hi"]) == 2
     err = capsys.readouterr().err
-    assert "freehand login " in err and "freehand login openai" in err and "freehand login anthropic" in err
-    assert cli.main(["--provider", "anthropic", "-p", "say hi"]) == 2
-    assert "freehand login anthropic" in capsys.readouterr().err
+    assert "freehand login " in err and "freehand login opencode" in err
+    assert cli.main(["--provider", "opencode", "-p", "say hi"]) == 2
+    assert "freehand login opencode" in capsys.readouterr().err
     assert not list(session.sessions_dir().iterdir())                         # no session is left behind
 
 
@@ -63,74 +61,18 @@ def test_a_gateway_or_a_local_server_needs_no_credentials():
     assert "freehand login" in session.credentials_problem({"provider": "openai-responses"})
 
 
-def test_a_saved_api_key_signs_requests_and_is_never_printed(tmp_path, monkeypatch, capsys, isolated_home):
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-saved-key\n"))
-    assert cli.main(["login", "openai"]) == 0
-    assert stat.S_IMODE((isolated_home / "auth.json").stat().st_mode) == 0o600
-    assert providers.api_key("OPENAI_API_KEY") == "sk-saved-key"
-    assert session.credentials_problem({"provider": "openai-responses"}) is None
-    assert cli.main(["status"]) == 0
-    out = capsys.readouterr()
-    assert "API key OPENAI_API_KEY: saved" in out.out and "sk-saved-key" not in out.out + out.err
-
-    srv = FakeResponses([[say("hi")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        session.save_setting("api_key_env", "OPENAI_API_KEY")       # named: another address is not sent it otherwise
-        monkeypatch.chdir(tmp_path)
-        assert cli.main(["-p", "say hi"]) == 0
-        assert srv.headers[0]["Authorization"] == "Bearer sk-saved-key"
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-from-env")                   # the environment comes first
-        assert cli.main(["-p", "say hi"]) == 0
-        assert srv.headers[1]["Authorization"] == "Bearer sk-from-env"
-    finally:
-        srv.close()
-
-    assert cli.main(["logout", "openai"]) == 0 and "Removed" in capsys.readouterr().out
-    assert auth.Store().api_keys() == {}
-
-
-def test_the_only_credential_decides_the_provider_of_new_sessions(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    session.save_setting("model", "gpt-6-astra")                              # set for the provider before it
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-ant-saved\n"))
-    assert cli.main(["login", "anthropic"]) == 0
-    assert "New sessions use Anthropic" in capsys.readouterr().out
-    settings = session.load_settings()
-    assert settings["provider"] == "anthropic" and "model" not in settings
-    assert settings["connections"]["current"]["config"]["model"] == "gpt-6-astra"
-    cfg = json.loads((session.create(tmp_path, interactive=True) / "config.json").read_text())
-    assert cfg["provider"] == "anthropic" and cfg["model"] == "claude-opus-5-5"
-
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-openai\n"))             # a second one changes nothing by itself
-    assert cli.main(["login", "openai"]) == 0
-    assert session.load_settings()["provider"] == "anthropic" and "--default" in capsys.readouterr().out
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-openai\n"))
-    assert cli.main(["login", "openai", "--default"]) == 0
-    assert session.load_settings()["provider"] == "openai-responses"
-
-
-def test_a_key_for_another_service_is_saved_under_the_name_config_json_uses(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "stdin", io.StringIO("gw-key\n"))
-    assert cli.main(["login", "--key-env", "GATEWAY_API_KEY"]) == 0
-    assert providers.api_key("GATEWAY_API_KEY") == "gw-key"
-    assert '"api_key_env": "GATEWAY_API_KEY"' in capsys.readouterr().out
-    assert cli.main(["logout", "--key-env", "GATEWAY_API_KEY"]) == 0 and providers.api_key("GATEWAY_API_KEY") is None
-
-
 def test_a_message_without_credentials_is_kept_in_the_input_and_nothing_is_sent(tmp_path, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    auth.Store().set_api_key("OPENAI_API_KEY", "sk-about-to-go")              # so the session starts at the input
-    d = session.create(tmp_path, interactive=True)
+    auth.Store().set_api_key("OPENCODE_API_KEY", "sk-about-to-go")            # so the session starts at the input
+    d = session.create(tmp_path, interactive=True, overrides={"service": "opencode"})
     drv = Driver(d, tmp_path)
-    auth.Store().set_api_key("OPENAI_API_KEY", None)
+    auth.Store().set_api_key("OPENCODE_API_KEY", None)
     drv.send("hello there\r")
-    wait_until(lambda: drv.app.asking == "Set up Freehand", what="the ways to sign in")
+    wait_until(lambda: drv.app.asking == "Connect a provider", what="the ways to sign in")
     drv.send("\x1b")                                                          # not now
     wait_until(lambda: drv.app.prompt.app.is_running and drv.app.prompt.buffer.text == "hello there",
                what="the message back in the input")
     assert not drv.app.busy and drv.app.prefill == "" and drv.app.turns_started == 0
-    assert "Nothing to sign requests with yet: /login brings the choices back." in drv.out
+    assert "Nothing to sign requests with yet: /connect brings the choices back." in drv.out
     drv.send("\x15")                                                          # ctrl+u: clear the input, then leave
     drv.quit()
 

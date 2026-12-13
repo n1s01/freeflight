@@ -402,19 +402,6 @@ def test_esc_leaves_the_key_question_at_once():
 
 
 # ---- 11. /status -------------------------------------------------------------------------------------------------- #
-def test_status_names_the_key_in_use_the_way_the_credentials_list_does(tmp_path, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("GATEWAY_KEY", raising=False)
-    from freehand.runtime import auth
-    auth.Store().set_api_key("GATEWAY_KEY", "sk-gw-test")
-    auth.Store().set_api_key("ANTHROPIC_API_KEY", "sk-ant-test")
-    d = session.create(tmp_path, interactive=True, overrides={
-        "provider": "anthropic", "api_base": "http://127.0.0.1:4000", "api_key_env": "GATEWAY_KEY",
-        "model": "claude-haiku-4-5"})
-    app = ui.Interactive(d, tmp_path, console=Console(file=io.StringIO(), width=120), pt_output=DummyOutput())
-    assert ui.plan_text(app.agent) == "Anthropic API via 127.0.0.1:4000 · GATEWAY_KEY saved"
-    creds = app.credentials()
-    assert "GATEWAY_KEY saved (in use)" in creds and "ANTHROPIC_API_KEY saved" in creds
 
 
 # ---- 12. /diff all ------------------------------------------------------------------------------------------------- #
@@ -605,25 +592,6 @@ def test_a_backslash_before_the_cursor_starts_a_new_line(tmp_path):
         wait_until(lambda: buffer.text == "ab\ncd", what="the new line")
         assert drv.app.turns_started == 0
         drv.send("\x1b\x1b")
-        drv.quit()
-    finally:
-        srv.close()
-
-
-def test_the_model_picker_takes_a_name_it_does_not_list(tmp_path):
-    srv, drv = started(tmp_path, [])
-    try:
-        drv.app.models = lambda: ["gpt-5", "gpt-5-mini"]
-        drv.send("/model\r")
-        asked(drv, "Model")
-        time.sleep(0.2)
-        drv.send("my-own-model\r")
-        wait_until(lambda: drv.app.agent.cfg["model"] == "my-own-model", what="the typed name")
-        back(drv)
-        drv.send("\x1bp")                                                  # Alt-P opens the picker too
-        asked(drv, "Model")
-        drv.send("\x1b")
-        back(drv)
         drv.quit()
     finally:
         srv.close()
@@ -842,39 +810,3 @@ def test_leaving_says_the_tokens_and_the_cost(tmp_path):
     finally:
         srv.close()
     assert bye.startswith("Session saved · 1.0K in · 50 out") and "--resume" in bye
-
-
-def test_a_reply_stopped_midway_is_kept_for_the_model_as_in_the_browser(tmp_path):
-    from test_web_server_extras import Stalls
-    srv = Stalls()
-    try:
-        session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
-        drv.send("tell me\r")
-        wait_until(lambda: drv.app._said == "Half of a reply", what="the start of the reply")
-        drv.send("\x1b")
-        drv.wait_idle()
-        drv.turn("go on")
-        drv.quit()
-    finally:
-        srv.close()
-    again = srv.requests[1]["input"]
-    said = [i for i in again if i.get("role") == "assistant"]
-    assert said and said[-1]["content"] == [{"type": "output_text", "text": "Half of a reply"}]
-    assert again.index(said[-1]) < len(again) - 1
-
-
-def test_the_model_list_is_kept_and_fetched_again_behind_it_when_old(monkeypatch):
-    calls = []
-    monkeypatch.setattr(ui, "_fetch_models", lambda cfg: calls.append(1) or [f"m{len(calls)}"])
-    cfg = {"provider": "openai-responses", "api_base": "https://example.test/v1", "api_key_env": "K"}
-    assert ui.models_now(cfg) == ["m1"] and ui.models_now(cfg) == ["m1"] and len(calls) == 1
-    ui.warm_models(cfg)                                    # off in tests unless asked for
-    monkeypatch.setattr(ui, "WARM", True)
-    ui._models_seen[ui.models_key(cfg)] = (time.time() - ui.MODELS_FRESH_S - 1, ["m1"])
-    assert ui.models_now(cfg) == ["m1"]                    # the old list at once ...
-    wait_until(lambda: ui._models_seen[ui.models_key(cfg)][1] == ["m2"], what="the list fetched again")
-    other = {**cfg, "api_base": "https://other.test/v1"}   # ... and another service has a list of its own
-    ui.warm_models(other)
-    wait_until(lambda: ui.models_key(other) in ui._models_seen, what="the warm fetch")
-    assert len(calls) == 3

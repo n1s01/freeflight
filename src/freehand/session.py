@@ -22,13 +22,13 @@ except ImportError:
     fcntl = None  # type: ignore[assignment]
 
 from freehand import modelmetadata
-from freehand.runtime import auth, providers
+from freehand import services
+from freehand.runtime import auth, opencode, providers
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
-DEFAULT_MODEL = "gpt-6.1-sol"
-DEFAULT_MODELS = {providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None,
-                  providers.COPILOT: "auto"}
+DEFAULT_MODEL = services.CHATGPT_MODEL
+DEFAULT_MODELS = {providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None}
 DEFAULT_CATALOG_URL = "https://models.dev/api.json"
 TRASHED_AT = ".trashed-at"
 # Appended to the system prompt in web and desktop sessions only, the interfaces that render Markdown images; the
@@ -53,70 +53,6 @@ PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra"
                      "max_output_tokens", "model_options", "service_tier")
 PROJECT_FILES = ("AGENTS.md", "CLAUDE.md")     # per directory, the first that exists
 # Context windows reported by GET /v1/models on the ChatGPT plan, 2026-10-11; the cache in models.json is preferred.
-# Built-in service presets for `freehand login <service>` (label, provider, api_key_env, api_base, default_model).
-SERVICES: dict[str, dict[str, Any]] = {
-    "openai": {"label": "OpenAI", "provider": providers.RESPONSES, "api_key_env": "OPENAI_API_KEY"},
-    "anthropic": {"label": "Anthropic", "provider": providers.ANTHROPIC, "api_key_env": "ANTHROPIC_API_KEY"},
-    "openrouter": {"label": "OpenRouter", "provider": providers.CHAT, "api_key_env": "OPENROUTER_API_KEY",
-                   "api_base": "https://openrouter.ai/api/v1", "model": "anthropic/claude-opus-5.5"},
-    "gemini": {"label": "Google Gemini", "provider": providers.CHAT, "api_key_env": "GEMINI_API_KEY",
-               "api_base": "https://generativelanguage.googleapis.com/v1beta/openai",
-               "model": "gemini-4-neon"},
-    "deepseek": {"label": "DeepSeek", "provider": providers.CHAT, "api_key_env": "DEEPSEEK_API_KEY",
-                 "api_base": "https://api.deepseek.com/v1", "model": "deepseek-v4-pro"},
-    "kimi": {"label": "Moonshot Kimi", "provider": providers.CHAT, "api_key_env": "MOONSHOT_API_KEY",
-             "api_base": "https://api.moonshot.ai/v1", "model": "kimi-k3.1-pro"},
-    "kimi-cn": {"label": "Moonshot Kimi (CN)", "provider": providers.CHAT, "api_key_env": "MOONSHOT_API_KEY",
-                "api_base": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro"},
-    "qwen": {"label": "Alibaba Qwen", "provider": providers.CHAT, "api_key_env": "DASHSCOPE_API_KEY",
-             "api_base": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "model": "qwen3.8-max"},
-    "qwen-cn": {"label": "Alibaba Qwen (CN)", "provider": providers.CHAT, "api_key_env": "DASHSCOPE_API_KEY",
-                "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen3.8-max"},
-    "zai": {"label": "Z.ai GLM", "provider": providers.CHAT, "api_key_env": "ZAI_API_KEY",
-            "api_base": "https://api.z.ai/api/paas/v4", "model": "glm-5.3"},
-    "zhipu": {"label": "Zhipu GLM (CN)", "provider": providers.CHAT, "api_key_env": "ZHIPU_API_KEY",
-              "api_base": "https://open.bigmodel.cn/api/paas/v4", "model": "glm-5.3"},
-    "minimax": {"label": "MiniMax", "provider": providers.CHAT, "api_key_env": "MINIMAX_API_KEY",
-                "api_base": "https://api.minimax.io/v1", "model": "MiniMax-M3"},
-    "minimax-cn": {"label": "MiniMax (CN)", "provider": providers.CHAT, "api_key_env": "MINIMAX_API_KEY",
-                   "api_base": "https://api.minimax.cn/v1", "model": "MiniMax-M3"},
-    "xai": {"label": "xAI", "provider": providers.CHAT, "api_key_env": "XAI_API_KEY",
-            "api_base": "https://api.x.ai/v1", "model": "grok-4.7"},
-    "groq": {"label": "Groq", "provider": providers.CHAT, "api_key_env": "GROQ_API_KEY",
-             "api_base": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-120b"},
-    "mistral": {"label": "Mistral", "provider": providers.CHAT, "api_key_env": "MISTRAL_API_KEY",
-                "api_base": "https://api.mistral.ai/v1", "model": "mistral-large-4"},
-    # A Bedrock API key is sent as the Anthropic SDK's key or a bearer token; both routes have no GET /models, and
-    # which models an account may call depends on the account and its region, so the model is only a starting point.
-    "bedrock": {"label": "Amazon Bedrock", "provider": providers.ANTHROPIC, "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
-                "api_base": "https://bedrock-runtime.{region}.amazonaws.com/anthropic", "region": "us-east-1",
-                "model": "global.anthropic.claude-opus-5-5"},
-    "bedrock-openai": {"label": "Bedrock (OpenAI API)", "provider": providers.CHAT,
-                       "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
-                       "api_base": "https://bedrock-runtime.{region}.amazonaws.com/openai/v1", "region": "us-east-1",
-                       "model": "openai.gpt-oss-120b-1:0"},
-    # Azure names a model by the deployment the person made of it, so the model is asked for ("deployment") and the
-    # preset's is only the name offered first. Each key variable is the one its vendor's own SDK reads.
-    "azure": {"label": "Azure OpenAI", "provider": providers.RESPONSES, "api_key_env": "AZURE_OPENAI_API_KEY",
-              "api_base": "https://{resource}.openai.azure.com/openai/v1", "model": DEFAULT_MODEL, "deployment": True},
-    "azure-claude": {"label": "Azure Foundry Claude", "provider": providers.ANTHROPIC,
-                     "api_key_env": "ANTHROPIC_FOUNDRY_API_KEY",
-                     "api_base": "https://{resource}.services.ai.azure.com/anthropic", "model": "claude-opus-5-5",
-                     "deployment": True},
-    # Vertex AI signs requests with the person's Google Cloud sign-in instead of a key (auth "google"), in their
-    # project; the global location, which Google recommends for its newest models, so the project is all that is asked
-    "vertex": {"label": "Google Vertex AI", "provider": providers.CHAT, "auth": "google",
-               "api_base": "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/endpoints/openapi",
-               "model": "google/gemini-4-neon"},
-    "vertex-claude": {"label": "Vertex AI Claude", "provider": providers.ANTHROPIC, "auth": "google",
-                      "api_base": "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global",
-                      "model": "claude-opus-5-5"},
-}
-# What a preset's address leaves open ("{region}"), filled in at sign-in: the pattern a value must match, so that no
-# value can move the address to another host, and how one is described.
-PLACES = {"region": (re.compile(r"[a-z]{2}(?:-[a-z]+)+-\d{1,2}"), "a region name like us-east-1"),
-          "resource": (re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?"), "a resource name like my-resource"),
-          "project": (re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]"), "a Google Cloud project ID like my-project")}
 # Context windows reported by GET /v1/models on the ChatGPT plan, 2026-10-11; the cache in models.json is preferred.
 CONTEXT_WINDOWS = {"gpt-6.2-astra": 1050000, "gpt-6.2-sol": 1050000, "gpt-6.1-terra": 1050000,
                    "gpt-6.1-sol": 500000, "gpt-6-astra": 272000, "gpt-6-sol": 272000, "gpt-6-luna": 272000,
@@ -191,29 +127,6 @@ def load_settings() -> dict[str, Any]:
         return {}
 
 
-def gateway() -> dict[str, Any] | None:
-    """The "gateway" setting: one service that serves GPT through the Responses API and Claude through the Messages
-    API with one key (such as LiteLLM), e.g. {"api_base": "http://127.0.0.1:4000/v1", "api_key_env": "..."}.
-    With it, the model's name picks the API, for new sessions and for /model."""
-    gw = load_settings().get("gateway")
-    return gw if isinstance(gw, dict) and gw.get("api_base") else None
-
-
-def gateway_route(model: str, gw: dict[str, Any]) -> dict[str, Any]:
-    """Provider settings for *model* through the gateway: Claude models (a name containing "claude-") take the
-    Messages API at the base without /v1 (the SDK adds it), or at gw["anthropic_api_base"]; Gemini models (a name
-    containing "gemini-") Chat Completions at the base, since some gateways serve them only there; the rest the
-    Responses API. gw["accounts"] (prefix -> account) goes along: the runtime pins those models to that account."""
-    base = str(gw["api_base"]).rstrip("/")
-    route = {"api_key_env": gw.get("api_key_env"), "auth": "api_key", "accounts": gw.get("accounts")}
-    if "claude-" in model:
-        return {"provider": providers.ANTHROPIC, **route,
-                "api_base": gw.get("anthropic_api_base") or (base[:-3] if base.endswith("/v1") else base)}
-    if "gemini-" in model:
-        return {"provider": providers.CHAT, "api_base": base, **route}
-    return {"provider": providers.RESPONSES, "api_base": base, **route}
-
-
 @contextlib.contextmanager
 def _settings_lock() -> Iterator[None]:
     """Serialize config.json / models.json read-modify-write across concurrent CLI and Web processes."""
@@ -241,21 +154,14 @@ def write_settings(data: dict[str, Any]) -> None:
     _atomic_write_json(settings_path(), data)
 
 
-CONNECTION_SETTINGS = ("provider", "gateway", "reasoning_effort", *PROVIDER_SETTINGS)
-
-
-def sync_connection(data: dict[str, Any]) -> None:
-    """Keep the active profile in step with older CLI and Advanced settings writers."""
-    cid = data.get("active_connection")
-    profiles = data.get("connections", {})
-    if cid and isinstance(profiles, dict) and isinstance(profiles.get(cid), dict):
-        profiles[cid]["config"] = {k: data[k] for k in CONNECTION_SETTINGS if k in data}
-
-
 def model_efforts(config: dict[str, Any], model: str | None = None) -> list[str]:
     """The reasoning efforts to offer for *model* (default: the config's) at the config's service: those the service
     publishes, [] when it cannot be set, and every level but "none" when nothing is known (a gateway, say)."""
     name = str(model if model is not None else config.get("model") or "")
+    if config.get("auth") == opencode.AUTH:
+        listed = opencode.model(name)
+        if listed:
+            return [e for e in modelmetadata.LEVELS if e in listed.get("efforts", ())]
     cached = modelmetadata.clean_efforts(models_cache().get("efforts"))
     found = modelmetadata.efforts([cached, modelmetadata.bundled_efforts()], config.get("api_base"), name)
     return list(modelmetadata.DEFAULT_EFFORTS) if found is None else found
@@ -286,10 +192,31 @@ def model_changes(config: dict[str, Any], model: str) -> dict[str, Any]:
         if not changed.get("context_window"):
             changed["context_window"] = context_window(model)
     effort = changed.get("reasoning_effort", config.get("reasoning_effort"))
+    if config.get("auth") == opencode.AUTH:
+        reach = opencode.route(model)
+        if changed.get("context_window") and (options.get(model) or {}).get("context_window"):
+            reach.pop("context_window", None)
+        changed.update(reach)
     fitted = fit_effort(effort, model_efforts({**config, **changed}, model))
     if fitted != effort:
         changed["reasoning_effort"] = fitted
     return changed
+
+
+def switch_model(agent: Any, service: str, model: str) -> dict[str, Any]:
+    """Move *agent*, between turns, to *model* of *service*. Returns the settings that changed, for the caller to write
+    to the session's config.json. Raises ValueError when the transcript cannot change to that API."""
+    changes = {**services.route(service, model), "model": model}
+    changes.update(model_changes({**agent.cfg, **changes}, model))
+    before = services.of(agent.cfg)
+    provider = changes.get("provider", agent.provider.name)
+    if provider != agent.provider.name:
+        agent.switch_api(model, provider, **{k: v for k, v in changes.items() if k not in ("model", "provider")})
+    elif before != service and agent.items:
+        agent.provider.strip_reasoning(agent.items)      # it only verifies at the service that wrote it
+        agent.save_transcript()
+    agent.cfg.update(changes)
+    return changes
 
 
 def save_setting(key: str, value: Any) -> None:
@@ -297,123 +224,36 @@ def save_setting(key: str, value: Any) -> None:
     with _settings_lock():
         data = read_settings()
         data[key] = value
-        sync_connection(data)
         write_settings(data)
 
 
-def save_session_setting(config: dict[str, Any], key: str, value: Any) -> None:
-    """A model selected in an older connection must not overwrite a different new-session default."""
+def set_default(service: str, model: str | None = None) -> None:
+    """Make *service* (and *model* of it) what new sessions use."""
     with _settings_lock():
         data = read_settings()
-        if data.get("active_connection") and config.get("connection_id") != data["active_connection"]:
-            return
-        if config.get("gateway") != data.get("gateway"):
-            return
-        if not config.get("gateway"):
-            from freehand.connections import identity
-            if identity(config) != identity(data):
-                return
-        data[key] = value
-        sync_connection(data)
+        if data.get("service") != service:
+            data.pop("model", None)
+        data["service"] = service
+        for key in ("api_base", "provider", "auth", "api_key_env"):      # an address set by hand gives way
+            data.pop(key, None)
+        if model:
+            data["model"] = model
         write_settings(data)
-
-
-def service_places(service: str) -> dict[str, str]:
-    """What *service*'s address leaves open, each with the value offered first: a region or a project from the
-    setting the vendor's own tools read, else the preset's; nothing for a resource, whose name only the person
-    knows."""
-    preset = SERVICES.get(service) or {}
-    places = {}
-    for place in re.findall(r"\{(\w+)\}", str(preset.get("api_base") or "")):
-        names = {"region": ("AWS_REGION", "AWS_DEFAULT_REGION"),
-                 "project": ("GOOGLE_CLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT", "GCLOUD_PROJECT")}.get(place, ())
-        value = next((os.environ[name].strip() for name in names
-                      if PLACES[place][0].fullmatch(os.environ.get(name, "").strip())), "")
-        places[place] = value or str(preset.get(place) or "")
-    return places
-
-
-def place_problem(place: str, value: str) -> str | None:
-    """What is wrong with *value* for an address's *place*, in words for the person; None when nothing is."""
-    pattern, what = PLACES[place]
-    if not value:
-        return f"Enter {what}."
-    return None if pattern.fullmatch(value) else f"{value!r} is not {what}."
-
-
-def service_settings(service: str, places: dict[str, str] | None = None, model: str | None = None) -> dict[str, Any]:
-    """What a key service sets besides its provider: its address (with *places* filled in), the variable its key is
-    saved under and its model (*model*, an Azure deployment's name, else the preset's). Nothing for the two whose
-    provider is the service. ValueError when a place is missing or malformed."""
-    preset = SERVICES.get(service) or {}
-    if not preset.get("api_base"):
-        return {}
-    base = str(preset["api_base"])
-    for place, offered in service_places(service).items():
-        value = str((places or {}).get(place) or offered).strip()
-        problem = place_problem(place, value)
-        if problem:
-            raise ValueError(problem)
-        base = base.replace("{" + place + "}", value)
-    return {"api_base": base, **{k: preset[k] for k in ("api_key_env", "model", "auth") if k in preset},
-            **({"model": model} if model else {})}
-
-
-def service_of(provider: str, api_base: str) -> str | None:
-    """The preset an address belongs to, in whichever region it names; None for an address of the person's own."""
-    base = str(api_base or "").rstrip("/")
-    for name, spec in SERVICES.items():
-        own = str(spec.get("api_base") or providers.get(spec["provider"]).api_base).rstrip("/")
-        pattern = re.escape(own)
-        for place, (allowed, _) in PLACES.items():
-            pattern = pattern.replace(re.escape("{" + place + "}"), allowed.pattern)
-        if spec["provider"] == provider and re.fullmatch(pattern, base):
-            return name
-    return None
-
-
-def set_default_provider(name: str, extra: dict[str, Any] | None = None) -> list[str]:
-    """Make *name* the provider of new sessions (with optional preset keys like api_base / api_key_env / model).
-    Prior connections are retained as profiles; removed active keys are returned for the CLI notice."""
-    from freehand import connections
-    with _settings_lock():
-        data = read_settings()
-        updated, dropped = connections.switch_provider(data, name, extra or {})
-        write_settings(updated)
-        return dropped
 
 
 def credentials_problem(cfg: dict[str, Any]) -> str | None:
-    """Why a session with this config has nothing to sign its requests with, in words for the person. None when it
-    has, and for any service but the two public ones: a gateway or a local server may need no key at all."""
-    name = str(cfg.get("provider") or providers.RESPONSES)
-    prov = providers.get(name)
-    if name == providers.COPILOT:
-        from freehand.runtime import copilot
-        if not copilot.available():
-            return copilot.INSTALL
-        return None if copilot.ready() else "Not signed in with GitHub Copilot. Run `freehand login copilot`."
-    mode = str(cfg.get("auth") or "auto")
-    env = str(providers.key_env(cfg, prov) or "")
-    if mode == "google":
-        return auth.google_problem()
-    if mode == "none" or name == providers.CHAT:
-        return None
-    if str(cfg.get("api_base") or prov.api_base).rstrip("/") != prov.api_base.rstrip("/"):
-        return None
-    if name == providers.RESPONSES and mode in ("auto", "chatgpt") and auth.Store().has_login():
-        return None                         # (only OpenAI's own address gets the sign-in: agent.plan_signs)
-    if mode in ("auto", "api_key") and providers.api_key(env):
-        return None
-    if name == providers.ANTHROPIC:
-        return (f"No Anthropic API key. Save one with `freehand login anthropic`, or set {env}.\n"
-                "(Claude subscriptions cannot be used; Claude models need an API key.)")
-    if mode == "chatgpt":
-        return "Not signed in with ChatGPT. Run `freehand login`."
-    return ("Not signed in. One of these sets Freehand up:\n"
-            "  freehand login             sign in with ChatGPT (uses your Plus or Pro plan)\n"
-            f"  freehand login openai      save an OpenAI API key (or set {env})\n"
-            "  freehand login anthropic   save an Anthropic API key and use Claude models")
+    """Why a session with this config has nothing to sign its requests with; None when it has, or when the config
+    points at an address set by hand."""
+    service = services.of(cfg)
+    if service == services.OPENCODE:
+        if providers.api_key(opencode.KEY_ENV):
+            return None
+        return f"No OpenCode Go key. Run `freehand login opencode`, or set {opencode.KEY_ENV}."
+    if service == services.CHATGPT and not auth.Store().has_login():
+        return ("Not signed in. One of these sets Freehand up:\n"
+                "  freehand login             sign in with ChatGPT (uses your Plus or Pro plan)\n"
+                "  freehand login opencode    paste your OpenCode Go key")
+    return None
 
 
 def models_cache() -> dict[str, Any]:
@@ -424,22 +264,14 @@ def models_cache() -> dict[str, Any]:
         return {}
 
 
-def refresh_models(token: str, api_base: str, provider: str = providers.RESPONSES,
-                   timeout: float = 60) -> list[dict[str, Any]]:
+def refresh_models(token: str, api_base: str, timeout: float = 60) -> list[dict[str, Any]]:
     """Fetch the model list with its metadata (context windows) and cache it in $FREEHAND_HOME/models.json."""
-    if provider == providers.ANTHROPIC:
-        with providers.anthropic_client(token, api_base, max_retries=0, timeout=timeout) as client:
-            # One page is enough for discovery; iterating the SDK pager can issue unbounded requests.
-            models = [{"slug": m.id, "display_name": m.display_name, "context_window": m.max_input_tokens,
-                       "visibility": "list"} for m in client.models.list(limit=1000).data]
-    else:
-        data = auth.get_json(f"{api_base.rstrip('/')}/models", token, timeout=timeout)
-        models = data.get("models") or [
-            {"slug": m.get("id"), "display_name": m.get("name") or m.get("display_name"),
-             "context_window": (m.get("context_window") or m.get("context_length") or m.get("max_model_len")
-                                or m.get("input_token_limit") or (m.get("top_provider") or {}).get("context_length"))}
-            for m in data.get("data") or [] if isinstance(m, dict)
-        ]
+    data = auth.get_json(f"{api_base.rstrip('/')}/models", token, timeout=timeout)
+    models = data.get("models") or [
+        {"slug": m.get("id"), "display_name": m.get("name") or m.get("display_name"),
+         "context_window": m.get("context_window") or m.get("context_length")}
+        for m in data.get("data") or [] if isinstance(m, dict)
+    ]
     with _settings_lock():
         previous = models_cache()
         known = previous.get("models") or {}               # one cache for every provider: keep the others' entries
@@ -529,44 +361,49 @@ def model_metadata(model: str, *, cache: dict[str, Any] | None = None) -> dict[s
 
 
 def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The config.json a session started in *cwd* now would get: the settings, the gateway's route, the overrides."""
+    """The config.json a session started in *cwd* now would get: the settings, the provider's route, the overrides.
+    overrides["service"] picks the provider; an address set by hand (settings or overrides) is used as it is."""
     settings = load_settings()
-    gw = settings.get("gateway")
-    gw = gw if isinstance(gw, dict) and gw.get("api_base") else None
-    if (overrides or {}).get("provider"):
-        gw = None
-    route = None
-    if gw:
-        model = str((overrides or {}).get("model") or settings.get("model") or DEFAULT_MODEL)
-        route = {"model": model, **gateway_route(model, gw)}
-    name = ((route or {}).get("provider") or (overrides or {}).get("provider")
-            or settings.get("provider") or providers.RESPONSES)
-    prov = providers.get(name)
+    overrides = dict(overrides or {})
+    picked = overrides.pop("service", None)
+    address = ("api_base", "provider")
+    by_hand = not picked and (any(k in overrides for k in address)
+                              or not settings.get("service") and any(k in settings for k in address))
+    service = None
+    if not by_hand:
+        connected = services.connected()
+        service = picked or settings.get("service") or (connected[0] if connected else services.CHATGPT)
+    name = overrides.get("provider") or settings.get("provider") or providers.RESPONSES
     config: dict[str, Any] = {"provider": name, "model": DEFAULT_MODELS.get(name),
                               "reasoning_effort": DEFAULT_CONFIG["reasoning_effort"], "workdir": str(cwd),
-                              "auth": "auto",
-                              "api_key_env": None, "retry_budget_s": RETRY_BUDGET_S}
-    if prov.api_base:
-        config["api_base"] = prov.api_base
-    same = bool(route) or (settings.get("provider") or providers.RESPONSES) == name
-    config.update({k: v for k, v in settings.items() if k in USER_SETTINGS and (same or k not in PROVIDER_SETTINGS)})
-    config.update(route or {})
+                              "auth": "auto", "api_key_env": None, "retry_budget_s": RETRY_BUDGET_S}
+    if providers.get(name).api_base:
+        config["api_base"] = providers.get(name).api_base
+    moved = bool(overrides.get("provider")) and overrides["provider"] != (settings.get("provider")
+                                                                          or providers.RESPONSES)
+    config.update({k: v for k, v in settings.items()           # another API than the settings describe: not its model
+                   if k in USER_SETTINGS and not (moved and k in PROVIDER_SETTINGS)})
+    if service:
+        if picked and picked != settings.get("service"):
+            config.pop("model", None)                # the saved model belongs to another provider
+        config["model"] = overrides.get("model") or (settings.get("model") if "model" in config else None) \
+            or services.default_model(service)
+        config.update(services.route(service, str(config["model"])))
     if interactive:
         config.update(max_turns=None, reasoning_summary="auto")   # no turn cap: the person can interrupt any time
         # Someone is watching: tell them what is happening unless they said no. Headless runs keep the runtime's off.
         config.setdefault("progress_updates", True)
-    config["gateway"] = gw
-    config["connection_id"] = settings.get("active_connection") or "current"
-    config["model_defaults"] = {k: (overrides or {}).get(k, config.get(k)) for k in
+    config["model_defaults"] = {k: overrides.get(k, config.get(k)) for k in
                                 ("reasoning_effort", "context_window", "max_output_tokens",
                                  "request_extra", "service_tier")}
-    model = str((overrides or {}).get("model") or config.get("model") or "")
+    model = str(overrides.get("model") or config.get("model") or "")
     config.update(model_changes(config, model))
-    config.update(overrides or {})
+    config.update(overrides)
     config.setdefault("context_window", context_window(str(config["model"])) if config.get("model") else None)
     config["reasoning_effort"] = fit_effort(config.get("reasoning_effort"), model_efforts(config))
     # Last, once the address is settled: the provider's own key only goes to the provider's own address.
-    config["api_key_env"] = providers.key_env(config, providers.get(config.get("provider")))
+    config["api_key_env"] = (None if config.get("auth") == "chatgpt"
+                             else providers.key_env(config, providers.get(config.get("provider"))))
     return config
 
 

@@ -1447,7 +1447,8 @@ def wrap(text: str, width: int) -> list[str]:
 
 
 def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: int, width: int, *,
-                subtitle: str = "", hint: str = "", height: int | None = None) -> Fragments:
+                subtitle: str = "", hint: str = "", height: int | None = None,
+                groups: list[str] | None = None) -> Fragments:
     """What a picker draws: the question, what it is about, the rows (the chosen one marked, in the accent, on a
     band) and the keys. A short list is read whole: its labels wrap, and details that do not fit beside them (or
     would sit far from a short label) go under them. A long list keeps a row each and cuts what does not fit.
@@ -1468,9 +1469,13 @@ def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: i
     stacked = bool(detail_max) and short and (label_max + 2 + detail_max > room or label_max > PICKER_LABEL)
     label_w = min(label_max, room if stacked or not detail_max else max(room - 14, 10))
     detail_w = 0 if stacked else max(min(detail_max, room - label_w - 2), 0)
+    group = None
     for i in shown[start:start + PICKER_ROWS]:
         sel = i == at
         label, detail = rows[i]
+        if groups is not None and i < len(groups) and groups[i] != group:
+            group = groups[i]
+            out.append(("class:title", f" {fit(group, max(width - 2, 8))}\n"))
         band = " class:band" if sel else ""
         desc = ("class:suggest.desc.selected" if sel else "class:suggest.desc") + band
         first, *more = wrap(label, label_w) if short else [fit(label, label_w)]
@@ -1536,12 +1541,14 @@ def _columns(app: Application[Any]) -> int:
 
 def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str = "", initial: int = 0,
            filterable: bool = True, input: Any = None, output: Any = None, log: ScreenLog | None = None,
-           typed: tuple[str, str] | None = None, actions: dict[str, str] | None = None, keys: str = "") -> Any:
+           typed: tuple[str, str] | None = None, actions: dict[str, str] | None = None, keys: str = "",
+           groups: list[str] | None = None, search: Callable[[str], list[int]] | None = None,
+           query: str = "") -> Any:
     """An arrow-key list: ↑/↓ move, Enter picks, Esc cancels, typing filters. Returns the picked row's index.
     *typed* ("Use “{}”", detail): what was typed is offered as a row of its own when no label is exactly it, and
     returned as a str when picked. *actions* {key: name}: a key that ends the question with (name, index of the
     row it was on, or None); *keys* says them in the hint."""
-    state = {"at": max(0, min(initial, len(rows) - 1)), "filter": ""}
+    state = {"at": max(0, min(initial, len(rows) - 1)), "filter": query}
     extra = len(rows)                                        # the index of the typed row
 
     def offered() -> bool:
@@ -1552,6 +1559,9 @@ def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str
         return rows + [(typed[0].format(state["filter"].strip()), typed[1])] if typed and offered() else rows
 
     def shown() -> list[int]:
+        if search is not None:
+            found = search(state["filter"])
+            return found + [extra] if offered() else found
         q = state["filter"].lower()
         found = [i for i, (label, detail) in enumerate(rows) if q in label.lower() or q in detail.lower()]
         return found + [extra] if offered() else found
@@ -1561,7 +1571,8 @@ def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str
         if filterable:
             hint += f" · filter: {state['filter']}" if state["filter"] else " · type to filter"
         return picker_body(title, every(), shown(), int(state["at"]), _columns(app), subtitle=subtitle, hint=hint,
-                           height=max(4, _rows(app) - (2 if log is not None else 0)))
+                           height=max(4, _rows(app) - (2 if log is not None else 0) - len(set(groups or ()))),
+                           groups=groups)
 
     kb = KeyBindings()
 
@@ -1602,6 +1613,8 @@ def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str
     @kb.add("backspace")
     def _(event: Any) -> None:
         state["filter"] = state["filter"][:-1]
+        if search is not None and shown():
+            state["at"] = shown()[0]
 
     if filterable:
         @kb.add(Keys.Any)
@@ -1610,8 +1623,8 @@ def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str
             if ch.isprintable():
                 state["filter"] += ch
                 idx = shown()
-                if idx and state["at"] not in idx:
-                    state["at"] = idx[0]
+                if idx and (search is not None or state["at"] not in idx):
+                    state["at"] = idx[0]                     # a ranked search: the best match is the one marked
 
     app = _modal([Window(FormattedTextControl(body), dont_extend_height=True)], kb, style=style, input=input,
                  output=output, log=log)

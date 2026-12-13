@@ -530,20 +530,6 @@ def test_openrouter_reasoning_details_and_mistral_quirks_and_stream_options_fall
     assert m["cost_known"] is True and m["cost_usd"] == 0.0025
 
 
-def test_service_presets_configure_chat_sessions(tmp_path, monkeypatch, capsys):
-    import io
-    import sys
-    from freehand import cli
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("ds-secret-key\n"))
-    assert cli.main(["login", "deepseek"]) == 0
-    assert "New sessions use DeepSeek" in capsys.readouterr().out
-    cfg = json.loads((session.create(tmp_path, interactive=True) / "config.json").read_text())
-    assert cfg["provider"] == "openai-chat" and cfg["api_base"] == "https://api.deepseek.com/v1"
-    assert cfg["api_key_env"] == "DEEPSEEK_API_KEY" and cfg["model"] == "deepseek-v4-pro"
-    assert cfg["context_window"] == 1048576
-
-
 def test_vendor_request_fields_and_thinking_switches():
     p = providers.Chat()
 
@@ -623,65 +609,6 @@ def _glm_stub(api_base, model, effort):
         tools: list = []
         items = [{"role": "user", "content": "hi"}]
     return Stub()
-
-
-def test_the_gateway_setting_picks_the_api_from_the_model_name(tmp_path):
-    session.save_setting("gateway", {"api_base": "http://127.0.0.1:4000/v1", "api_key_env": "GW_KEY"})
-    session.save_setting("model", "gw-gpt-6-astra")
-    gpt = json.loads((session.create(tmp_path, interactive=True) / "config.json").read_text())
-    assert (gpt["provider"], gpt["api_base"], gpt["api_key_env"], gpt["auth"]) == (
-        "openai-responses", "http://127.0.0.1:4000/v1", "GW_KEY", "api_key")
-    claude = json.loads((session.create(tmp_path, interactive=True, overrides={
-        "model": "my-gateway-claude-opus-5-5"}) / "config.json").read_text())
-    assert (claude["provider"], claude["api_base"], claude["model"]) == (
-        "anthropic", "http://127.0.0.1:4000", "my-gateway-claude-opus-5-5")
-    assert claude["context_window"] == 1000000                    # found under the name without the gateway prefix
-    gemini = json.loads((session.create(tmp_path, interactive=True, overrides={
-        "model": "gw-gemini-4-carbon"}) / "config.json").read_text())
-    assert (gemini["provider"], gemini["api_base"]) == ("openai-chat", "http://127.0.0.1:4000/v1")
-    session.save_setting("gateway", {"api_base": "http://127.0.0.1:4000/v1", "api_key_env": "GW_KEY",
-                                     "accounts": {"gw-": "team-a"}})
-    pinned = json.loads((session.create(tmp_path, interactive=True) / "config.json").read_text())
-    assert pinned["model"] == "gw-gpt-6-astra" and pinned["accounts"] == {"gw-": "team-a"}
-
-
-def test_model_switches_a_live_session_from_gpt_to_claude_and_back(tmp_path, monkeypatch):
-    from fakes import FakeResponses, call, say
-    from repl_driver import Driver, wait_until
-    monkeypatch.setenv("GW_KEY", "k")
-    gpt = FakeResponses([[call("bash", 1, command="echo hi")], [say("GPT here.")], [say("GPT again.")]])
-    claude = FakeAnthropic([[text("Claude here.")]])
-    try:
-        session.save_setting("gateway", {"api_base": gpt.url + "/v1", "api_key_env": "GW_KEY",
-                                         "anthropic_api_base": claude.url})
-        session.save_setting("model", "gpt-6-astra")
-        d = session.create(tmp_path, interactive=True)
-        drv = Driver(d, tmp_path)
-        drv.turn("run something")
-        drv.send("/model claude-opus-5-5\r")
-        wait_until(lambda: "Model: claude-opus-5-5" in drv.out, what="the switch")
-        drv.turn("your turn, Claude")
-        drv.send("/model gpt-6-astra\r")
-        wait_until(lambda: "Model: gpt-6-astra" in drv.out, what="the switch back")
-        drv.turn("and GPT again")
-        drv.quit()
-    finally:
-        gpt.close()
-        claude.close()
-    body = claude.requests[0]
-    assert body["model"] == "claude-opus-5-5" and "add it as an image block to" in body["system"]
-    msgs = body["messages"]
-    tool_use = [b for m in msgs if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
-    assert tool_use and tool_use[0]["id"] == "call_bash_1"
-    sent = json.dumps(msgs)
-    assert '"tool_result"' in sent and "was converted to the Anthropic Messages API format" in sent
-    assert "encrypted_content" not in sent and "reasoning" != msgs[0].get("type")
-    back = gpt.requests[-1]
-    assert "add it as an input_image part to" in back["instructions"]
-    assert any(i.get("type") == "function_call" and i["call_id"] == "call_bash_1" for i in back["input"])
-    assert "Claude here." in json.dumps(back["input"]) and "converted to the OpenAI Responses API format" in json.dumps(back["input"])
-    assert json.loads((d / "config.json").read_text())["provider"] == "openai-responses"
-    assert session.load_settings()["model"] == "gpt-6-astra" and "Claude here." in drv.out
 
 
 def test_cancel_cuts_urllib_and_anthropic_during_ttft_before_headers_arrive(tmp_path, monkeypatch):

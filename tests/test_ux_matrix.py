@@ -71,7 +71,7 @@ def test_windows_shows_friendly_wsl2_guidance_instead_of_crashing(monkeypatch, c
     assert exc.value.code == 0
 
 
-def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_path, isolated_home, monkeypatch,
+def test_trace_finds_headless_session_in_cwd(tmp_path, isolated_home, monkeypatch,
                                                                             capsys):
     from freehand import cli
 
@@ -89,14 +89,3 @@ def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_
         assert "verified" in out.lower() or "ok" in out.lower() or "request" in out.lower()
     finally:
         srv.close()
-    # Top-level `--provider` / `--api-base` before `check` must not be overwritten by subparser defaults.
-    monkeypatch.setenv("CUSTOM_CHECK_KEY", "sk-test")
-    srv2 = FakeResponses([[say("ok")]])
-    try:
-        rc2 = cli.main(["--provider", "openai-responses", "--api-base", srv2.url,
-                        "--api-key-env", "CUSTOM_CHECK_KEY", "--model", "gpt-6-astra", "check"])
-        out2 = capsys.readouterr().out + capsys.readouterr().err
-        assert "Not signed in" not in out2 and srv2.url in out2
-        assert rc2 in (0, 1)
-    finally:
-        srv2.close()

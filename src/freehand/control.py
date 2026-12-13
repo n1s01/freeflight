@@ -19,7 +19,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import export, hooks, inputs, session, ui
+from freehand import export, hooks, inputs, services, session, ui
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
 from freehand.suggestions import Suggestions
@@ -303,7 +303,7 @@ class Controller:
                 "efforts": session.model_efforts(cfg, self.pending.get("model") or cfg.get("model")),
                 "compaction": cfg.get("compaction"), "progress_updates": cfg.get("progress_updates") is True,
                 "next_question": cfg.get("next_question") is True, "suggestion_turn": self.suggestion_turn,
-                "provider": cfg.get("provider") or "openai-responses", "models_scope": ui.models_scope(cfg),
+                "provider": cfg.get("provider") or "openai-responses",
                 # which saved connection it runs on: the picker keeps recent and favorite models per connection
                 "connection": cfg.get("connection_id") or "current",
                 "account": self.account(), "service": ui.service_text(cfg, str(m.get("auth") or "")),
@@ -351,14 +351,8 @@ class Controller:
     def account(self) -> str:
         """How this session signs its requests, in the page's words: the terminal's commands are not where a person
         in the browser signs in, and a service of its own address that needs no key is not "not signed in"."""
-        text = ui.plan_text(self.agent)
-        if session.credentials_problem(self.agent.cfg) is None and (text.startswith("Not signed in")
-                                                                     or text.endswith(("no API key", ui.NAME_A_KEY))):
-            return f"Using {self.agent.cfg.get('api_base') or 'the configured service'}"
-        return (text.replace("/login, or set", "sign in under Settings, or set")
-                .replace("no key: freehand login anthropic", "no key: add one under Settings"))
+        return ui.plan_text(self.agent)
 
-    # ---- another process at work on this session ------------------------------------------------------------------ #
     def _journal_size(self) -> int:
         try:
             return (self.dir / "log" / "journal.jsonl").stat().st_size
@@ -1065,26 +1059,18 @@ class Controller:
     IMAGE_FILE_MAX = 20_000_000
 
     def image_file(self, raw: str) -> tuple[bytes, str]:
-        """An image the model shows in a reply (`![...](path)`): read for the page, but only an image (by its bytes),
-        and only from the working directory, its Git worktrees, the session or the temp directories, so a reply
-        cannot put an unrelated file of the machine on the page."""
-        import tempfile
-        from freehand import workbench
+        """An image the session saved with a message: read only from the session's own folder, and only an image
+        (by its bytes)."""
         from freehand.runtime.agent import image_mime
-        from freehand.server import ApiError
-        workdir = Path(self.agent.cfg.get("workdir") or self.cwd).expanduser().resolve()
-        path = Path(raw.removeprefix("file://")).expanduser()
-        path = (path if path.is_absolute() else workdir / path).resolve()
-        roots = {workdir.resolve(), self.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
-        if (not path.is_file() or (not any(path == r or r in path.parents for r in roots)
-                                  and not workbench.in_related_worktree(workdir, path))):
-            raise ApiError(404, "No such image here.")
+        path = Path(raw).resolve()
+        if not path.is_file() or self.dir.resolve() not in path.parents:
+            raise ControlError("No such image here.")
         if path.stat().st_size > self.IMAGE_FILE_MAX:
-            raise ApiError(413, "The image is too large to show.")
+            raise ControlError("The image is too large to show.")
         data = path.read_bytes()
         kind = image_mime(data)
         if not kind:
-            raise ApiError(404, "That is not an image.")
+            raise ControlError("That is not an image.")
         return data, kind
 
     def context(self) -> dict[str, Any]:
@@ -1124,15 +1110,14 @@ class Controller:
         self.suggestions.cancel()
         changes: dict[str, Any] = {key: value}
         if key == "model":
-            gw = self.agent.cfg.get("gateway")
-            route = session.gateway_route(value, gw) if gw else None
-            if route and route["provider"] != self.agent.provider.name:
-                try:                                 # e.g. GPT -> Claude through one gateway: another transcript format
-                    self.agent.switch_api(value, **route)
+            service = services.of(self.agent.cfg)
+            if service:
+                try:
+                    changes = session.switch_model(self.agent, service, value)
                 except ValueError as exc:
                     raise ControlError(str(exc)) from None
-                changes.update(route)
-            changes.update(session.model_changes(self.agent.cfg, value))
+            else:
+                changes.update(session.model_changes(self.agent.cfg, value))
         cfg = json.loads((self.dir / "config.json").read_text(encoding="utf-8"))
         cfg.update(changes)
         session._atomic_write_json(self.dir / "config.json", cfg)
@@ -1140,7 +1125,7 @@ class Controller:
         if key == "progress_updates":
             self.agent.load_prompt()
         self.mine()                                  # a switch of API is journaled
-        if key in ("model", "reasoning_effort"):
-            session.save_session_setting(self.agent.cfg, key, value)
+        if key == "model" and services.of(self.agent.cfg):
+            session.set_default(services.of(self.agent.cfg), value)
         else:
             session.save_setting(key, value)

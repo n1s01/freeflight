@@ -236,30 +236,6 @@ def test_failed_reasoning_does_not_return_after_reloading_history(runner):
     assert [r["text"] for r in records if r["kind"] == "reasoning"] == ["accepted thought"]
 
 
-def test_retry_settings_validate_and_apply_to_new_sessions_only(tmp_path):
-    from freehand import session
-    from test_server import Client
-
-    client = Client(tmp_path / "project")
-    values = {"request_max_retries": 0, "stream_max_retries": 2, "unbounded_connection_retries": False,
-              "stream_idle_timeout_ms": 60000, "retry_budget_s": None}
-    try:
-        existing = session.create(client.hub.cwd, interactive=True)
-        before = (existing / "config.json").read_bytes()
-        assert client.request("/api/workbench/advanced", {"values": values})[0] == 200
-        new = session.create(client.hub.cwd, interactive=True)
-        config = json.loads((new / "config.json").read_text())
-        assert {k: config[k] for k in values} == values
-        assert (existing / "config.json").read_bytes() == before
-        for key, value in [("request_max_retries", -1), ("stream_max_retries", 101),
-                           ("request_max_retries", True), ("stream_idle_timeout_ms", 0),
-                           ("unbounded_connection_retries", "false")]:
-            assert client.request("/api/workbench/advanced", {"values": {key: value}})[0] == 400
-        assert {k: session.read_settings().get(k) for k in values} == values
-    finally:
-        client.close()
-
-
 @pytest.mark.parametrize("message", [
     "input_image image_url normalization error: must be a base64 data URL",
     "The image data you provided does not represent a valid image.",

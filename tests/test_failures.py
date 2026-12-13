@@ -105,7 +105,7 @@ def test_headless_errors_go_to_stderr_and_json_still_ends_with_a_result(tmp_path
     monkeypatch.chdir(tmp_path)
     assert cli.main(["-p", "hi", "--json"]) == 2                       # no credentials: nothing is sent
     last = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert last["type"] == "result" and last["status"] == "error" and "OPENAI_API_KEY" in last["summary"]
+    assert last["type"] == "result" and last["status"] == "error" and "freehand login" in last["summary"]
     server, url = serve(failing(401, {"error": {"message": "bad key"}}, []))
     try:
         session.save_setting("api_base", url)
