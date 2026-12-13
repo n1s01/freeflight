@@ -9,12 +9,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
 
 	osc52 "github.com/aymanbagabas/go-osc52/v2"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/n1s01/freeflight/internal/agent"
 	"github.com/n1s01/freeflight/internal/auth"
 	"github.com/n1s01/freeflight/internal/fsx"
 	"github.com/n1s01/freeflight/internal/jx"
@@ -26,55 +28,48 @@ import (
 
 type cmdInfo struct{ name, about string }
 
-// commandGroups are the commands as /help groups them; the `/` menu lists them in this order.
-var commandGroups = []struct {
-	title    string
-	commands []cmdInfo
-}{
-	{"Conversation", []cmdInfo{
-		{"/diff", "file changes since your last message (/diff all: since the first; /diff PATH: one file)"},
-		{"/undo", "put the files back as they were before your last message"},
-		{"/copy", "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)"},
-		{"/fork", "copy this conversation into a new session and go on there (also /branch)"},
-		{"/context", "open the model's editable transcript in $EDITOR"},
-		{"/thinking", "show the model's reasoning summaries (full) or leave them out"},
-		{"/export", "save this session as a web page (or Markdown: /export notes.md)"},
-	}},
-	{"Session", []cmdInfo{
-		{"/new", "start a new session in this directory"},
-		{"/resume", "switch to an earlier session"},
-		{"/rename", "give this session a title"},
-		{"/status", "model, credentials, context and cost of this session"},
-		{"/quit", "leave (Ctrl-D also works)"},
-	}},
-	{"Model", []cmdInfo{
-		{"/model", "switch the model, at any connected provider"},
-		{"/connect", "add a provider: your ChatGPT plan or an OpenCode Go key"},
-		{"/effort", "reasoning effort, among those the model takes"},
-		{"/usage", "this session's tokens and cost (and your ChatGPT plan's page)"},
-	}},
-	{"Setup", []cmdInfo{
-		{"/login", "the same as /connect"},
-		{"/logout", "disconnect a provider"},
-		{"/mcp", "your MCP servers"},
-		{"/skills", "the skills a new session here is told about"},
-		{"/theme", "dark or light colours, or auto (the terminal's)"},
-		{"/help", "commands and keys"},
-	}},
+// commands, in the order the `/` menu and /help list them
+var commandList = []cmdInfo{
+	{"/help", "Show commands and keys"},
+	{"/clear", "Start a new conversation in this folder (also /new)"},
+	{"/compact", "Summarize the conversation so far to free context"},
+	{"/context", "Show how full the context window is"},
+	{"/model", "Switch the model, at any connected provider"},
+	{"/effort", "Set the reasoning effort (shift+tab cycles it)"},
+	{"/resume", "Resume an earlier conversation in this folder"},
+	{"/rewind", "Put the files back as they were before your last message (also /undo)"},
+	{"/diff", "File changes since your last message (/diff all, /diff PATH)"},
+	{"/cost", "Tokens and cost of this session (also /usage)"},
+	{"/status", "Model, provider, credentials and session"},
+	{"/copy", "Copy the last reply (/copy 2: the one before; /copy code: its code block)"},
+	{"/export", "Save this conversation as a web page (or Markdown: /export notes.md)"},
+	{"/fork", "Copy this conversation into a new session and go on there"},
+	{"/rename", "Give this session a title"},
+	{"/transcript", "Open the model's editable transcript in $EDITOR"},
+	{"/memory", "Edit AGENTS.md: this project's or your own"},
+	{"/mcp", "Your MCP servers"},
+	{"/skills", "The skills a session here is told about"},
+	{"/login", "Connect a provider: your ChatGPT plan or an OpenCode Go key"},
+	{"/logout", "Disconnect a provider"},
+	{"/config", "Open ~/.freeflight/config.json in $EDITOR"},
+	{"/doctor", "Check the installation (no API calls)"},
+	{"/thinking", "Show reasoning summaries: titles, full or off"},
+	{"/theme", "dark, light or auto"},
+	{"/mouse", "Mouse wheel scrolling on or off (off: the terminal selects text)"},
+	{"/exit", "Leave (also /quit, ctrl+d)"},
 }
 
-// the words other coding agents use for these, so that habit does not end in "no command"; not in the menu
-var aliases = map[string]string{"/exit": "/quit", "/clear": "/new", "/branch": "/fork"}
+// the words other tools use for these, so that habit does not end in "unknown command"; not in the menu
+var aliases = map[string]string{"/quit": "/exit", "/new": "/clear", "/branch": "/fork", "/undo": "/rewind",
+	"/usage": "/cost", "/connect": "/login", "/stats": "/cost"}
 
-var busyOK = map[string]bool{"/help": true, "/status": true, "/usage": true, "/thinking": true, "/theme": true,
-	"/skills": true, "/diff": true, "/copy": true, "/quit": true, "/mcp": true}
+var busyOK = map[string]bool{"/help": true, "/status": true, "/cost": true, "/thinking": true, "/theme": true,
+	"/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true, "/mouse": true}
 
 func commandInfo(name string) (cmdInfo, bool) {
-	for _, g := range commandGroups {
-		for _, c := range g.commands {
-			if c.name == name {
-				return c, true
-			}
+	for _, c := range commandList {
+		if c.name == name {
+			return c, true
 		}
 	}
 	return cmdInfo{}, false
@@ -87,10 +82,8 @@ func commandName(s string) bool { return nameRe.MatchString(s) }
 // CommandNames are Freeflight's own commands and their aliases: a user command cannot take these names.
 func CommandNames() []string {
 	var out []string
-	for _, g := range commandGroups {
-		for _, c := range g.commands {
-			out = append(out, c.name)
-		}
+	for _, c := range commandList {
+		out = append(out, c.name)
 	}
 	for a := range aliases {
 		out = append(out, a)
@@ -98,7 +91,18 @@ func CommandNames() []string {
 	return out
 }
 
-func (m *model) info(text string) { m.th.Info(text) }
+// allCommands are Freeflight's commands, then the person's, the project's and the skills.
+func (m *model) allCommands() [][2]string {
+	var out [][2]string
+	for _, c := range commandList {
+		out = append(out, [2]string{c.name, c.about})
+	}
+	trusted := m.a.Cfg["project_instructions"] != false
+	for _, c := range session.Commands(m.cwd, trusted, CommandNames()) {
+		out = append(out, [2]string{"/" + c.Name, c.Description})
+	}
+	return out
+}
 
 func (m *model) saveSessionConfig(changes M) {
 	path := filepath.Join(m.dir, "config.json")
@@ -114,76 +118,102 @@ func (m *model) saveSessionConfig(changes M) {
 	m.foot = footOf(m.a)
 }
 
+func editor() []string {
+	e := os.Getenv("VISUAL")
+	if e == "" {
+		e = os.Getenv("EDITOR")
+	}
+	if e == "" {
+		e = "vi"
+	}
+	return strings.Fields(e)
+}
+
+func (m *model) edit(path, what string) tea.Cmd {
+	parts := editor()
+	c := exec.Command(parts[0], append(parts[1:], path)...)
+	return tea.ExecProcess(c, func(err error) tea.Msg { return execMsg{what, err} })
+}
+
 func (m *model) command(name, arg string) tea.Cmd {
+	s := m.s
 	switch name {
-	case "/quit":
+	case "/exit":
 		return m.quit()
 	case "/help":
 		var b strings.Builder
-		for _, g := range commandGroups {
-			b.WriteString(m.s.Bold.Render(g.title) + "\n")
-			for _, c := range g.commands {
-				b.WriteString(fmt.Sprintf("  %s %s\n", m.s.Accent.Render(fmt.Sprintf("%-10s", c.name)),
-					m.s.Dim.Render(c.about)))
-			}
+		for _, c := range commandList {
+			b.WriteString(s.Bold.Render(fmt.Sprintf("%-12s", c.name)) + " " + s.Dim.Render(c.about) + "\n")
 		}
-		b.WriteString(m.s.Bold.Render("Keys") + "\n")
-		for _, k := range [][2]string{{"enter", "send (while the model works: queued for its next step)"},
-			{"alt+enter", "new line (also ctrl+j)"}, {"esc", "stop the model"},
-			{"ctrl+o", "the last command's whole output (while one runs: every command of the run)"},
-			{"!cmd", "run a shell command; the model sees its output with your next message (!! keeps it out)"},
-			{"ctrl+c", "stop, clear the input, or twice to leave"}, {"ctrl+d", "leave"}} {
-			b.WriteString(fmt.Sprintf("  %s %s\n", m.s.Accent.Render(fmt.Sprintf("%-10s", k[0])), m.s.Dim.Render(k[1])))
-		}
-		m.info(strings.TrimRight(b.String(), "\n"))
+		b.WriteString("\n" + s.Dim.Render("Your own commands are Markdown files in ~/.freeflight/commands/ (and a "+
+			"trusted project's .freeflight/commands/); skills run as /name too. ? shows the keys."))
+		m.info(b.String())
 	case "/status":
 		cfg := m.a.Cfg
-		lines := []string{ui.StatusText(m.a)}
-		if m.busy {
-			lines = []string{m.foot.status}
-		}
-		lines = append(lines, fmt.Sprintf("provider %v at %v", cfg["provider"], cfg["api_base"]))
+		rows := [][2]string{{"Model", fmt.Sprintf("%v · %v effort", cfg["model"], jx.Text(cfg["reasoning_effort"]))},
+			{"Provider", fmt.Sprintf("%v at %v", cfg["provider"], cfg["api_base"])}}
 		if p := session.CredentialsProblem(cfg); p != "" {
-			lines = append(lines, m.s.Err.Render(p))
+			rows = append(rows, [2]string{"Credentials", s.Err.Render(p)})
 		} else if session.ServiceOf(cfg) == session.ChatGPT {
-			lines = append(lines, "signed in with ChatGPT · "+auth.UsageURL)
+			rows = append(rows, [2]string{"Credentials", "signed in with ChatGPT · " + auth.UsageURL})
 		} else {
-			lines = append(lines, "credentials configured")
+			rows = append(rows, [2]string{"Credentials", "configured"})
 		}
-		lines = append(lines, "session "+m.dir, "folder "+m.cwd)
-		m.info(m.s.Dim.Render(strings.Join(lines, "\n")))
-	case "/usage":
+		status := m.foot.status
+		if !m.busy {
+			status = ui.StatusText(m.a)
+		}
+		rows = append(rows, [2]string{"Usage", status}, [2]string{"Session", m.dir},
+			[2]string{"Folder", m.cwd})
+		m.info(table(s, rows))
+	case "/cost":
 		meta := m.a.Meta
-		text := fmt.Sprintf("%d model calls · %d tool calls · input %s (cached %s) · output %s (reasoning %s)",
-			meta.ModelCalls, meta.ToolCalls, session.Kfmt(float64(meta.InputTokens)),
-			session.Kfmt(float64(meta.CachedTokens)), session.Kfmt(float64(meta.OutputTokens)),
-			session.Kfmt(float64(meta.ReasoningTokens)))
+		rows := [][2]string{{"Model calls", fmt.Sprint(meta.ModelCalls)}, {"Tool calls", fmt.Sprint(meta.ToolCalls)},
+			{"Input", fmt.Sprintf("%s tokens (%s cached)", session.Kfmt(float64(meta.InputTokens)),
+				session.Kfmt(float64(meta.CachedTokens)))},
+			{"Output", fmt.Sprintf("%s tokens (%s reasoning)", session.Kfmt(float64(meta.OutputTokens)),
+				session.Kfmt(float64(meta.ReasoningTokens)))}}
 		if c := ui.CostText(m.a, true); c != "" {
-			text += " · " + c
+			rows = append(rows, [2]string{"Cost", c})
 		}
 		if meta.Auth == "chatgpt" {
-			text += "\nYour ChatGPT plan's usage: " + auth.UsageURL
+			rows = append(rows, [2]string{"Plan usage", auth.UsageURL})
 		}
-		m.info(m.s.Dim.Render(text))
+		m.info(table(s, rows))
+	case "/context":
+		m.info(m.contextView())
+	case "/compact":
+		if len(m.a.Items) < 2 {
+			m.notice("Nothing to compact yet.", "dim")
+			return nil
+		}
+		m.work = "Compacting the conversation"
+		a := m.a
+		return tea.Batch(tick(), func() tea.Msg {
+			done, err := a.Compact()
+			return compactMsg{done, err}
+		})
 	case "/thinking":
 		modes := []string{"titles", "full", "off"}
 		if arg == "" {
-			next := map[string]string{"titles": "full", "full": "off", "off": "titles"}
-			arg = next[m.th.Thinking]
+			arg = map[string]string{"titles": "full", "full": "off", "off": "titles"}[m.tr.thinking]
 		}
 		if !contains(modes, arg) {
-			m.th.Notice("/thinking titles, full or off", "warn")
+			m.notice("/thinking titles, full or off", "warn")
 			return nil
 		}
-		m.th.Thinking = arg
+		m.tr.thinking = arg
+		for _, b := range m.tr.blocks {
+			b.dirty = true
+		}
 		_ = session.SaveSetting("thinking", arg)
-		m.info(m.s.Dim.Render("Reasoning summaries: " + arg))
+		m.info(s.Dim.Render("Reasoning summaries: " + arg))
 	case "/theme":
 		if arg == "" {
 			arg = "auto"
 		}
 		if !contains([]string{"dark", "light", "auto"}, arg) {
-			m.th.Notice("/theme dark, light or auto", "warn")
+			m.notice("/theme dark, light or auto", "warn")
 			return nil
 		}
 		var v any = arg
@@ -191,108 +221,99 @@ func (m *model) command(name, arg string) tea.Cmd {
 			v = nil
 		}
 		_ = session.SaveSetting("theme", v)
-		m.s = restyle(m.s, ui.Detect(v))
-		m.th.S = m.s
+		m.s = ui.NewStyles(ui.Detect(v), nil)
+		m.tr.s = m.s
+		for _, b := range m.tr.blocks {
+			b.dirty = true
+		}
+		if m.tr.blocks[0].kind == bBanner {
+			m.tr.blocks[0].text = m.bannerText()
+		}
 		m.info(m.s.Dim.Render("Theme: " + arg))
+	case "/mouse":
+		m.mouse = !m.mouse
+		_ = session.SaveSetting("mouse", m.mouse)
+		if m.mouse {
+			m.info(s.Dim.Render("Mouse on: the wheel scrolls. Hold Option (iTerm) or fn (Terminal) to select text."))
+			return tea.EnableMouseCellMotion
+		}
+		m.info(s.Dim.Render("Mouse off: the terminal selects text; pgup/pgdn scroll."))
+		return tea.DisableMouse
 	case "/skills":
 		trusted := m.a.Cfg["project_instructions"] != false
-		var lines []string
-		for _, s := range session.Skills(m.cwd, trusted) {
-			lines = append(lines, m.s.Bold.Render(s.Name)+"  "+m.s.Dim.Render(ui.Fit(s.Description, 100)))
+		var rows [][2]string
+		for _, sk := range session.Skills(m.cwd, trusted) {
+			rows = append(rows, [2]string{sk.Name, ui.Fit(sk.Description, 90)})
 		}
-		if len(lines) == 0 {
-			lines = []string{m.s.Dim.Render("No skills. A skill is a directory with a SKILL.md that opens with " +
-				"`name:` and `description:`, in " + strings.Join(session.SkillDirs(m.cwd, trusted), ", "))}
+		if len(rows) == 0 {
+			m.info(s.Dim.Render("No skills. A skill is a directory with a SKILL.md that opens with `name:` and " +
+				"`description:`, in " + strings.Join(session.SkillDirs(m.cwd, trusted), ", ")))
+			return nil
 		}
-		m.info(strings.Join(lines, "\n"))
+		m.info(table(s, rows))
 	case "/mcp":
 		servers := session.MCPServers(session.LoadSettings())
-		var lines []string
+		var rows [][2]string
 		for _, n := range sortedNames(servers) {
-			lines = append(lines, m.s.Bold.Render(n)+"  "+m.s.Dim.Render(mcp.Describe(servers[n])))
+			rows = append(rows, [2]string{n, mcp.Describe(servers[n])})
 		}
-		if len(lines) == 0 {
-			lines = []string{m.s.Dim.Render("No MCP servers. Add one with `freeflight mcp add NAME -- COMMAND` " +
-				"(the model reaches them with `freeflight mcp tools` and `freeflight mcp call`).")}
+		if len(rows) == 0 {
+			m.info(s.Dim.Render("No MCP servers. Add one with `freeflight mcp add NAME -- COMMAND`; the model " +
+				"reaches them with `freeflight mcp tools` and `freeflight mcp call`."))
+			return nil
 		}
-		m.info(strings.Join(lines, "\n"))
+		m.info(table(s, rows))
 	case "/rename":
 		if arg == "" {
-			m.th.Notice("/rename TITLE", "warn")
+			m.notice("/rename TITLE", "warn")
 			return nil
 		}
 		if err := session.SetTitle(m.dir, arg); err != nil {
-			m.th.Notice(err.Error(), "err")
+			m.notice(err.Error(), "err")
 			return nil
 		}
 		m.titled = true
-		m.info(m.s.Dim.Render("Renamed to " + arg))
-	case "/new":
+		m.info(s.Dim.Render("Renamed to " + arg))
+	case "/clear":
 		d, err := session.Create(m.cwd, session.CreateOptions{Interactive: true})
 		if err != nil {
-			m.th.Notice(err.Error(), "err")
+			m.notice(err.Error(), "err")
 			return nil
 		}
 		return m.switchTo(d, false)
 	case "/resume":
-		list := session.ForCwd(m.cwd, true)
 		var others []session.Info
-		for _, in := range list {
+		for _, in := range session.ForCwd(m.cwd, true) {
 			if in.Dir != m.dir {
 				others = append(others, in)
 			}
 		}
 		if len(others) == 0 {
-			m.info(m.s.Dim.Render("No other session in this folder."))
+			m.info(s.Dim.Render("No other conversation in this folder."))
 			return nil
 		}
-		m.picker = newPicker("Resume a session", "", SessionRows(others), true)
+		m.picker = newPicker("Resume a conversation", "", SessionRows(others), true)
 		m.picker.onPick = func(i int) tea.Cmd { return m.switchTo(others[i].Dir, true) }
 	case "/fork":
 		d, err := session.Fork(m.dir, nil)
 		if err != nil {
-			m.th.Notice(err.Error(), "err")
+			m.notice(err.Error(), "err")
 			return nil
 		}
 		before := filepath.Base(m.dir)
 		cmd := m.switchTo(d, true)
-		m.info(m.s.Dim.Render(fmt.Sprintf("Forked %s into %s; %s is left as it was.", before, filepath.Base(d), before)))
+		m.info(s.Dim.Render(fmt.Sprintf("Forked %s into %s; %s is left as it was.", before, filepath.Base(d),
+			before)))
 		return cmd
 	case "/model":
 		return m.pickModel(arg)
 	case "/effort":
-		model := jx.Text(m.a.Cfg["model"])
-		levels := session.ModelEfforts(m.a.Cfg, model)
-		if len(levels) == 0 {
-			m.info(m.s.Dim.Render("The reasoning effort of " + model + " cannot be set."))
-			return nil
-		}
-		pick := func(level string) {
-			m.saveSessionConfig(M{"reasoning_effort": level})
-			_ = session.SaveSetting("reasoning_effort", level)
-			m.info(m.s.Dim.Render("Reasoning effort: " + level))
-		}
-		if arg != "" {
-			if !contains(levels, arg) {
-				m.th.Notice(model+" takes the reasoning effort "+strings.Join(levels, ", ")+".", "warn")
-				return nil
-			}
-			pick(arg)
-			return nil
-		}
-		rows := make([][2]string, len(levels))
-		for i, l := range levels {
-			rows[i] = [2]string{l, ""}
-			if l == jx.Text(m.a.Cfg["reasoning_effort"]) {
-				rows[i][1] = "current"
-			}
-		}
-		m.picker = newPicker("Reasoning effort of "+model, "", rows, false)
-		m.picker.onPick = func(i int) tea.Cmd { pick(levels[i]); return nil }
-	case "/connect", "/login":
+		return m.pickEffort(arg)
+	case "/login":
 		service := arg
 		if service == "" {
-			rows := [][2]string{{"ChatGPT", "sign in with your ChatGPT plan"}, {"OpenCode Go", "paste an OpenCode Go key"}}
+			rows := [][2]string{{"ChatGPT", "sign in with your ChatGPT plan"},
+				{"OpenCode Go", "paste an OpenCode Go key"}}
 			m.picker = newPicker("Connect a provider", "", rows, false)
 			m.picker.onPick = func(i int) tea.Cmd {
 				return m.selfCommand("sign-in", "login", []string{session.ChatGPT, session.OpenCode}[i])
@@ -306,17 +327,22 @@ func (m *model) command(name, arg string) tea.Cmd {
 			service = session.ServiceOf(m.a.Cfg)
 		}
 		return m.selfCommand("sign-in", "logout", service)
-	case "/context":
-		editor := os.Getenv("VISUAL")
-		if editor == "" {
-			editor = os.Getenv("EDITOR")
+	case "/transcript":
+		return m.edit(filepath.Join(m.dir, "transcript.json"), "the editor")
+	case "/config":
+		path := session.SettingsPath()
+		if _, err := os.Stat(path); err != nil {
+			_ = os.WriteFile(path, []byte("{}\n"), 0o600)
 		}
-		if editor == "" {
-			editor = "vi"
-		}
-		parts := strings.Fields(editor)
-		c := exec.Command(parts[0], append(parts[1:], filepath.Join(m.dir, "transcript.json"))...)
-		return tea.ExecProcess(c, func(err error) tea.Msg { return execMsg{"the editor", err} })
+		return m.edit(path, "config")
+	case "/memory":
+		project := filepath.Join(m.cwd, "AGENTS.md")
+		user := filepath.Join(fsx.Home(), "AGENTS.md")
+		rows := [][2]string{{"Project memory", project}, {"User memory", user + " (every session)"}}
+		m.picker = newPicker("Edit memory", "", rows, false)
+		m.picker.onPick = func(i int) tea.Cmd { return m.edit([]string{project, user}[i], "memory") }
+	case "/doctor":
+		return m.selfOutput("doctor")
 	case "/export":
 		path := arg
 		if path == "" {
@@ -329,18 +355,62 @@ func (m *model) command(name, arg string) tea.Cmd {
 			text = session.ExportHTML(m.dir)
 		}
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			m.th.Notice(err.Error(), "err")
+			m.notice(err.Error(), "err")
 			return nil
 		}
-		m.info(m.s.Dim.Render("Exported to " + path))
+		m.info(s.Dim.Render("Exported to " + path))
 	case "/copy":
-		return m.copyReply(arg)
+		m.copyReply(arg)
 	case "/diff":
 		m.diff(arg)
-	case "/undo":
+	case "/rewind":
 		m.undo(arg == "force")
 	}
 	return nil
+}
+
+// table lays out rows of (label, value) with the labels in a column.
+func table(s ui.Styles, rows [][2]string) string {
+	width := 0
+	for _, r := range rows {
+		width = max(width, len([]rune(r[0])))
+	}
+	var out []string
+	for _, r := range rows {
+		out = append(out, s.Bold.Render(fmt.Sprintf("%-*s", width, r[0]))+"  "+s.Dim.Render(r[1]))
+	}
+	return strings.Join(out, "\n")
+}
+
+// contextView is how full the window is, as a bar of cells.
+func (m *model) contextView() string {
+	s := m.s
+	f := m.foot
+	if !m.busy {
+		f = footOf(m.a)
+	}
+	used := m.a.Meta.LastContextTokens
+	window := jx.Int(m.a.Cfg["context_window"])
+	if used == 0 {
+		return s.Dim.Render("No request yet: the context is measured by the first answer.")
+	}
+	var b strings.Builder
+	if window > 0 {
+		const cells = 40
+		full := int(f.share*cells + 0.5)
+		st := s.Accent
+		if f.share >= 0.85 {
+			st = s.Warn
+		}
+		b.WriteString(st.Render(strings.Repeat("█", full)) + s.Rule.Render(strings.Repeat("░", cells-full)) + "\n")
+		b.WriteString(fmt.Sprintf("%s of %s tokens (%.0f%%) · %d items in the transcript", agent.Commas(used),
+			agent.Commas(window), 100*f.share, len(m.a.Items)))
+	} else {
+		b.WriteString(fmt.Sprintf("%s tokens · %d items in the transcript", agent.Commas(used), len(m.a.Items)))
+	}
+	b.WriteString("\n" + s.Dim.Render("The model edits its own transcript to keep this down; /compact "+
+		"summarizes the older part, /transcript lets you cut it yourself."))
+	return b.String()
 }
 
 func contains(list []string, s string) bool {
@@ -357,66 +427,72 @@ func sortedNames(m map[string]M) []string {
 	for k := range m {
 		out = append(out, k)
 	}
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	sort.Strings(out)
 	return out
 }
-
-func restyle(old ui.Styles, p ui.Palette) ui.Styles { return ui.NewStyles(p, nil) }
 
 // switchTo shows session d instead of the one open.
 func (m *model) switchTo(d string, resumed bool) tea.Cmd {
 	if err := m.open(d, resumed, nil); err != nil {
-		m.th.Notice(err.Error(), "err")
+		m.notice(err.Error(), "err")
 		return nil
 	}
-	m.observe(m.program)
-	return nil
+	return tea.ClearScreen
 }
 
 // selfCommand runs one of Freeflight's own subcommands (a sign-in) with the terminal handed over to it.
 func (m *model) selfCommand(what string, args ...string) tea.Cmd {
 	exe, err := os.Executable()
 	if err != nil {
-		m.th.Notice(err.Error(), "err")
+		m.notice(err.Error(), "err")
 		return nil
 	}
 	return tea.ExecProcess(exec.Command(exe, args...), func(err error) tea.Msg { return execMsg{what, err} })
 }
 
+// selfOutput runs one of Freeflight's own subcommands and shows what it printed.
+func (m *model) selfOutput(args ...string) tea.Cmd {
+	return func() tea.Msg {
+		exe, err := os.Executable()
+		if err != nil {
+			return outputMsg{args[0], err.Error()}
+		}
+		out, _ := exec.Command(exe, args...).CombinedOutput()
+		return outputMsg{args[0], ui.Clean(string(out))}
+	}
+}
+
 func (m *model) pickModel(arg string) tea.Cmd {
 	listed, errs := session.AllModels(false)
 	for svc, e := range errs {
-		m.th.Notice(session.ServiceNames[svc]+": "+e, "warn")
+		m.notice(session.ServiceNames[svc]+": "+e, "warn")
 	}
 	if len(listed) == 0 {
-		m.info(m.s.Dim.Render("No provider is connected: /connect adds one."))
+		m.info(m.s.Dim.Render("No provider is connected: /login adds one."))
 		return nil
 	}
 	choose := func(mod session.Model) tea.Cmd {
 		changes, err := session.SwitchModel(m.a, mod.Service, mod.ID)
 		if err != nil {
-			m.th.Notice(err.Error(), "err")
+			m.notice(err.Error(), "err")
 			return nil
 		}
 		m.saveSessionConfig(changes)
 		_ = session.SetDefault(mod.Service, mod.ID)
-		m.info(m.s.Dim.Render(fmt.Sprintf("Model: %s (%s) · effort %v", mod.ID, session.ServiceNames[mod.Service],
-			jx.Text(m.a.Cfg["reasoning_effort"]))))
+		m.info(m.s.Dim.Render(fmt.Sprintf("Set model to %s (%s) · %v effort", mod.ID,
+			session.ServiceNames[mod.Service], jx.Text(m.a.Cfg["reasoning_effort"]))))
 		return nil
 	}
 	if arg != "" {
 		if hits := session.Search(arg, listed); len(hits) > 0 {
 			return choose(listed[hits[0]])
 		}
-		m.th.Notice("No model matches "+arg+".", "warn")
+		m.notice("No model matches "+arg, "warn")
 		return nil
 	}
 	rows := make([][2]string, len(listed))
 	current := jx.Text(m.a.Cfg["model"])
+	at := 0
 	for i, mod := range listed {
 		about := session.ServiceNames[mod.Service]
 		if mod.Name != "" && mod.Name != mod.ID {
@@ -424,57 +500,92 @@ func (m *model) pickModel(arg string) tea.Cmd {
 		}
 		if mod.ID == current {
 			about += " · current"
+			at = i
 		}
 		rows[i] = [2]string{mod.ID, about}
 	}
-	m.picker = newPicker("Switch the model", "", rows, true)
+	m.picker = newPicker("Select model", "Switching keeps the conversation.", rows, true)
+	m.picker.at = at
 	m.picker.onPick = func(i int) tea.Cmd { return choose(listed[i]) }
+	return nil
+}
+
+func (m *model) pickEffort(arg string) tea.Cmd {
+	model := jx.Text(m.a.Cfg["model"])
+	levels := session.ModelEfforts(m.a.Cfg, model)
+	if len(levels) == 0 {
+		m.info(m.s.Dim.Render("The reasoning effort of " + model + " cannot be set."))
+		return nil
+	}
+	pick := func(level string) {
+		m.saveSessionConfig(M{"reasoning_effort": level})
+		_ = session.SaveSetting("reasoning_effort", level)
+		m.info(m.s.Dim.Render("Set effort to " + level))
+	}
+	if arg != "" {
+		if !contains(levels, arg) {
+			m.notice(model+" takes the reasoning effort "+strings.Join(levels, ", "), "warn")
+			return nil
+		}
+		pick(arg)
+		return nil
+	}
+	rows := make([][2]string, len(levels))
+	at := 0
+	for i, l := range levels {
+		rows[i] = [2]string{effortMarks[l] + " " + l, ""}
+		if l == jx.Text(m.a.Cfg["reasoning_effort"]) {
+			rows[i][1], at = "current", i
+		}
+	}
+	m.picker = newPicker("Reasoning effort of "+model, "", rows, false)
+	m.picker.at = at
+	m.picker.onPick = func(i int) tea.Cmd { pick(levels[i]); return nil }
 	return nil
 }
 
 var codeBlock = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
 
-func (m *model) copyReply(arg string) tea.Cmd {
+func (m *model) copyReply(arg string) {
 	n := 1
 	code := false
 	for _, w := range strings.Fields(arg) {
 		if w == "code" {
 			code = true
 		} else if _, err := fmt.Sscan(w, &n); err != nil {
-			m.th.Notice("/copy, /copy 2, /copy code", "warn")
-			return nil
+			m.notice("/copy, /copy 2, /copy code", "warn")
+			return
 		}
 	}
 	if n < 1 || n > len(m.replies) {
 		m.info(m.s.Dim.Render("No such reply to copy."))
-		return nil
+		return
 	}
 	text := m.replies[len(m.replies)-n]
 	if code {
 		blocks := codeBlock.FindAllStringSubmatch(text, -1)
 		if len(blocks) == 0 {
 			m.info(m.s.Dim.Render("That reply has no code block."))
-			return nil
+			return
 		}
 		text = blocks[len(blocks)-1][1]
 	}
 	_, _ = osc52.New(text).WriteTo(os.Stderr)
-	m.info(m.s.Dim.Render(fmt.Sprintf("Copied %d characters.", len([]rune(text)))))
-	return nil
+	m.info(m.s.Dim.Render(fmt.Sprintf("Copied %d characters to the clipboard.", len([]rune(text)))))
 }
 
 func (m *model) diff(arg string) {
+	s := m.s
 	entries := m.snaps.Entries()
 	if len(entries) == 0 {
-		why := "No checkpoint yet: files are snapshotted before each message."
+		why := "No checkpoint yet: the files are snapshotted before each message."
 		if m.snaps.Disabled != "" {
 			why = m.snaps.Disabled
 		}
-		m.info(m.s.Dim.Render(why))
+		m.info(s.Dim.Render(why))
 		return
 	}
-	from := entries[len(entries)-1].Commit
-	path := ""
+	from, path := entries[len(entries)-1].Commit, ""
 	switch arg {
 	case "":
 	case "all":
@@ -484,11 +595,11 @@ func (m *model) diff(arg string) {
 	}
 	d, err := m.snaps.Diff(from, "", 200000)
 	if err != nil {
-		m.th.Notice(err.Error(), "err")
+		m.notice(err.Error(), "err")
 		return
 	}
 	if len(d.Files) == 0 {
-		m.info(m.s.Dim.Render("No file changed."))
+		m.info(s.Dim.Render("No file changed."))
 		return
 	}
 	var lines []string
@@ -496,19 +607,22 @@ func (m *model) diff(arg string) {
 		if path != "" && f.Path != path {
 			continue
 		}
-		counts := fmt.Sprintf("+%d -%d", f.Added, f.Deleted)
+		counts := s.OK.Render(fmt.Sprintf("+%d", f.Added)) + " " + s.Err.Render(fmt.Sprintf("-%d", f.Deleted))
 		if f.Binary {
-			counts = "binary"
+			counts = s.Dim.Render("binary")
 		}
-		lines = append(lines, fmt.Sprintf("%s %s  %s", f.Status, f.Path, m.s.Dim.Render(counts)))
+		lines = append(lines, s.Bold.Render(f.Status+" "+f.Path)+"  "+counts)
+	}
+	patch := d.Patch
+	if path != "" {
+		out, _ := exec.Command("git", "--git-dir="+m.snaps.GitDir, "--work-tree="+m.cwd, "diff", "--no-color",
+			from, d.To, "--", path).Output()
+		patch = string(out)
 	}
 	shown := 0
-	for _, l := range strings.Split(d.Patch, "\n") {
-		if path != "" {
-			break
-		}
+	for _, l := range strings.Split(patch, "\n") {
 		if shown == 400 {
-			lines = append(lines, m.s.Dim.Render("… /diff PATH shows one file"))
+			lines = append(lines, s.Dim.Render("… /diff PATH shows one file"))
 			break
 		}
 		switch {
@@ -516,31 +630,16 @@ func (m *model) diff(arg string) {
 			strings.HasPrefix(l, "index "):
 			continue
 		case strings.HasPrefix(l, "+"):
-			l = m.s.OK.Render(ui.Clean(l))
+			l = s.OK.Render(ui.Clean(l))
 		case strings.HasPrefix(l, "-"):
-			l = m.s.Err.Render(ui.Clean(l))
+			l = s.Err.Render(ui.Clean(l))
 		case strings.HasPrefix(l, "@@"):
-			l = m.s.Accent.Render(ui.Clean(l))
+			l = s.Accent.Render(ui.Clean(l))
 		default:
-			l = m.s.Dim.Render(ui.Clean(l))
+			l = s.Dim.Render(ui.Clean(l))
 		}
 		lines = append(lines, l)
 		shown++
-	}
-	if path != "" {
-		out, _ := exec.Command("git", "--git-dir="+m.snaps.GitDir, "--work-tree="+m.cwd, "diff", "--no-color",
-			from, d.To, "--", path).Output()
-		for _, l := range strings.Split(string(out), "\n") {
-			switch {
-			case strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++"):
-				l = m.s.OK.Render(ui.Clean(l))
-			case strings.HasPrefix(l, "-") && !strings.HasPrefix(l, "---"):
-				l = m.s.Err.Render(ui.Clean(l))
-			default:
-				l = m.s.Dim.Render(ui.Clean(l))
-			}
-			lines = append(lines, l)
-		}
 	}
 	m.info(strings.Join(lines, "\n"))
 }
@@ -550,24 +649,24 @@ func (m *model) undo(force bool) {
 	var conflict *snapshots.Conflict
 	switch {
 	case errors.As(err, &conflict):
-		m.th.Notice(conflict.Error()+" /undo force puts them back anyway.", "warn")
+		m.notice(conflict.Error()+" /rewind force puts them back anyway.", "warn")
 		return
 	case err != nil:
-		m.th.Notice(err.Error(), "err")
+		m.notice(err.Error(), "err")
 		return
 	case entry == nil:
-		m.info(m.s.Dim.Render("Nothing to undo."))
+		m.info(m.s.Dim.Render("Nothing to rewind."))
 		return
 	}
 	var lines []string
 	for _, c := range changes {
 		what := map[string]string{"A": "removed", "D": "restored", "M": "reverted"}[c.Status]
-		lines = append(lines, fmt.Sprintf("%s %s", m.s.Dim.Render(what), c.Path))
+		lines = append(lines, m.s.Dim.Render(fmt.Sprintf("%-9s", what))+c.Path)
 	}
 	if len(lines) == 0 {
 		lines = []string{m.s.Dim.Render("No file had changed.")}
 	}
-	m.info(m.s.Bold.Render("Undid: "+ui.Fit(entry.Label, 60)) + "\n" + strings.Join(lines, "\n"))
+	m.info(m.s.Bold.Render("Rewound the files of: "+ui.Fit(entry.Label, 60)) + "\n" + strings.Join(lines, "\n"))
 	_ = m.a.AddUserContext("[I undid the file changes of my message \"" + ui.Fit(entry.Label, 80) +
 		"\": the files are back as they were before it.]")
 }
@@ -612,32 +711,21 @@ func (m *model) shell(text string) tea.Cmd {
 }
 
 func (m *model) shellDone(msg shellMsg) tea.Cmd {
-	m.th.CloseLine()
-	m.print(m.s.Shell.Bold(true).Render(" ! ") + m.s.Shell.Render(ui.Clean(msg.command)))
-	lines := strings.Split(strings.TrimRight(msg.output, "\n"), "\n")
-	keep := max(m.height-12, 20)
-	if len(lines) > keep {
-		lines = append([]string{fmt.Sprintf("… +%d earlier lines", len(lines)-keep+1)}, lines[len(lines)-keep+1:]...)
-	}
-	for _, l := range lines {
-		m.print("      " + m.s.Dim.Render(ui.Fit(ui.Clean(l), max(m.width-7, 20))))
-	}
-	if msg.rc != 0 {
-		m.print("      " + m.s.Err.Render(fmt.Sprintf("exit %d", msg.rc)))
-	}
+	m.tr.add(&block{kind: bShell, args: M{"command": msg.command}, result: msg.output, rc: msg.rc})
+	m.scroll = 0
 	if !msg.share {
 		return nil
 	}
-	shared := fmt.Sprintf("I ran this command myself:\n$ %s\n%s\n[exit %d]", msg.command, strings.TrimRight(msg.output,
-		"\n"), msg.rc)
+	shared := fmt.Sprintf("I ran this command myself:\n$ %s\n%s\n[exit %d]", msg.command,
+		strings.TrimRight(msg.output, "\n"), msg.rc)
 	later := "with your next message"
 	if m.busy {
 		m.a.QueueMessage(shared, nil)
 		later = "at its next step"
 	} else if err := m.a.AddUserContext(shared); err != nil {
-		m.th.Notice("This output was not shared: "+err.Error(), "warn")
+		m.notice("This output was not shared: "+err.Error(), "warn")
 		return nil
 	}
-	m.info(m.s.Dim.Render("The model will see this output " + later + " (!! runs without sharing)."))
+	m.notice("The model sees this output "+later+" (!! runs without sharing)", "dim")
 	return nil
 }

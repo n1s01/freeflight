@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/glamour"
@@ -58,8 +59,6 @@ type Thread struct {
 	Server    string
 	Streamed  int // characters streamed this turn
 
-	mdCache  *glamour.TermRenderer
-	mdWidth  int
 	lastOut  string
 	LastFull string // the last command's whole output, for ctrl+o
 }
@@ -122,31 +121,46 @@ func (t *Thread) Running() bool {
 
 // ---- Markdown ------------------------------------------------------------------------------------------------ //
 
-func (t *Thread) markdown(text string) string {
-	w := t.width() - 6
-	if t.mdCache == nil || t.mdWidth != w {
+func (t *Thread) markdown(text string) string { return Markdown(t.S.P, text, t.width()-6) }
+
+var (
+	mdMu    sync.Mutex
+	mdCache = map[string]*glamour.TermRenderer{}
+)
+
+// Markdown renders text for a terminal width cells wide, in the palette's colours. Renderers are kept per palette
+// and width: making one parses the whole style sheet.
+func Markdown(p Palette, text string, width int) string {
+	width = max(width, 20)
+	key := fmt.Sprintf("%s/%d", p.Name, width)
+	mdMu.Lock()
+	defer mdMu.Unlock()
+	r := mdCache[key]
+	if r == nil {
 		cfg := styles.DarkStyleConfig
-		if t.S.P.Name == "light" {
+		if p.Name == "light" {
 			cfg = styles.LightStyleConfig
 		}
 		zero := uint(0)
+		accent := p.Accent
 		cfg.Document.Margin = &zero
 		cfg.Document.BlockPrefix, cfg.Document.BlockSuffix = "", ""
 		cfg.CodeBlock.Margin = &zero
 		cfg.H1.Prefix, cfg.H1.Suffix = "", ""
 		cfg.H1.StylePrimitive.BackgroundColor = nil
-		cfg.H1.StylePrimitive.Color = &t.S.P.Accent
-		cfg.Code.StylePrimitive.Color = &t.S.P.Accent
+		cfg.H1.StylePrimitive.Color = &accent
+		cfg.Code.StylePrimitive.Color = &accent
 		cfg.Code.StylePrimitive.BackgroundColor = nil
 		cfg.Code.StylePrimitive.Prefix, cfg.Code.StylePrimitive.Suffix = "", ""
-		r, err := glamour.NewTermRenderer(glamour.WithStyles(cfg), glamour.WithWordWrap(w),
+		var err error
+		r, err = glamour.NewTermRenderer(glamour.WithStyles(cfg), glamour.WithWordWrap(width),
 			glamour.WithPreservedNewLines())
 		if err != nil {
 			return text
 		}
-		t.mdCache, t.mdWidth = r, w
+		mdCache[key] = r
 	}
-	out, err := t.mdCache.Render(text)
+	out, err := r.Render(text)
 	if err != nil {
 		return text
 	}

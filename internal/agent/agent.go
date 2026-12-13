@@ -97,7 +97,8 @@ type Agent struct {
 	PreBashHook    func(cmd string) string // a non-empty answer blocks the command
 	PostBashHook   func(cmd string, rc int, dur float64)
 	LogToStderr    bool
-	LoginHint      string        // how the person signs in again where they are
+	LoginHint      string // how the person signs in again where they are
+	compactAsked   bool
 	ToolsGate      chan struct{} // closed once the files' snapshot is taken; no command runs before it
 	Steerable      bool          // set by an interface someone types into (see the Responses provider)
 	RequestEnds    []int         // message counts of the last requests (Claude cache points)
@@ -1245,7 +1246,9 @@ func (a *Agent) CompactContext(force bool) (bool, error) {
 	lastContext, contextEst := a.Meta.LastContextTokens, a.contextEst
 	originalSHA := a.transcriptSHA
 	reason := "fallback"
-	if force {
+	if a.compactAsked {
+		reason = "asked"
+	} else if force {
 		reason = "overflow"
 	} else if opts.Enabled {
 		reason = "threshold"
@@ -1296,8 +1299,22 @@ func (a *Agent) CompactContext(force bool) (bool, error) {
 	a.SaveMeta()
 	a.compactionEvent("compaction", M{"tokens_before": before, "estimated_tokens_after": a.contextEst,
 		"old_items": len(original), "new_items": len(replacement), "archive": archive, "reason": reason,
-		"fallback": !opts.Enabled})
+		"fallback": !opts.Enabled && !a.compactAsked})
 	return true, nil
+}
+
+// Compact summarizes the older history now, between turns, because the person asked for it (/compact).
+func (a *Agent) Compact() (bool, error) {
+	unlock, err := a.lockSession()
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	a.Sync()
+	a.loadTranscriptIfEdited("between turns")
+	a.compactAsked = true
+	defer func() { a.compactAsked = false }()
+	return a.CompactContext(true)
 }
 
 func (a *Agent) summarize(prep *prepared, originalCfg M) (string, error) {

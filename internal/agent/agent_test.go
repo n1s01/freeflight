@@ -289,3 +289,24 @@ func TestMetaKeepsUnknownKeys(t *testing.T) {
 		t.Fatalf("round trip %s", raw)
 	}
 }
+
+func TestCompactSummarizesWhenAsked(t *testing.T) {
+	api := newFakeAPI(t, responsesText("SUMMARY OF EARLIER WORK"))
+	a := newTestAgent(t, M{"api_base": api.srv.URL, "provider": Responses})
+	long := strings.Repeat("word ", 30000)
+	for i := 0; i < 4; i++ {
+		a.Items = append(a.Items, a.Provider.User([]M{{"type": "input_text", "text": fmt.Sprint(i, long)}}),
+			M{"type": "message", "role": "assistant", "content": []any{M{"type": "output_text", "text": "ok"}}})
+	}
+	a.SaveTranscript(true)
+	var events []string
+	a.Observer = func(kind string, data M) { events = append(events, kind) }
+	done, err := a.Compact()
+	if err != nil || !done {
+		t.Fatalf("compacted %v, %v (events %v)", done, err, events)
+	}
+	first, _ := json.Marshal(a.Items[0])
+	if !strings.Contains(string(first), "SUMMARY OF EARLIER WORK") || len(a.Items) >= 8 {
+		t.Fatalf("items %d, first %s", len(a.Items), first[:200])
+	}
+}
