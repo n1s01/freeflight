@@ -93,9 +93,10 @@ type model struct {
 
 	width, height int
 	pr            *printer
-	sized         bool // the terminal's size is known, so blocks can be printed at its width
-	clearNext     bool // clear the terminal before the next print
-	resizes       int  // the last resize, so that only the last of a burst redraws
+	sized         bool   // the terminal's size is known, so blocks can be printed at its width
+	clearNext     string // what to clear the terminal with before the next print: clearTerminal or clearScreen
+	rows          int    // terminal rows printed since it was cleared, while that is less than a screen
+	resizes       int    // the last resize, so that only the last of a burst redraws
 	busy          bool
 	t0            time.Time
 	foot          footer
@@ -563,7 +564,7 @@ func (m *model) cycleEffort() {
 // quit prints what is left of the conversation and then ends the program, in that order, through the printer.
 func (m *model) quit() tea.Cmd {
 	if m.sized {
-		if out := m.take(true); len(out) > 0 || m.clearNext {
+		if out := m.take(true); len(out) > 0 || m.clearNext != "" {
 			m.commitText(out)
 		}
 	}
@@ -691,7 +692,9 @@ func (m *model) turnEnded(msg turnMsg) tea.Cmd {
 func Run(o Options) int {
 	settings := session.LoadSettings()
 	s := ui.NewStyles(ui.Detect(settings["theme"]), lipgloss.NewRenderer(os.Stdout))
-	m := &model{opts: o, s: s, width: 100, height: 30, pr: newPrinter()}
+	// starting on a clear screen puts the banner at the top and the input at the bottom, as Claude Code does; the
+	// scrollback above stays
+	m := &model{opts: o, s: s, width: 100, height: 30, pr: newPrinter(), clearNext: clearScreen}
 	m.in = newInput(s)
 	if err := m.open(o.Dir, o.Resumed, o.Overrides); err != nil {
 		fmt.Fprintln(os.Stderr, err)

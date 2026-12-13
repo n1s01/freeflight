@@ -99,6 +99,10 @@ func (m *model) View() string {
 	if room := max(m.height-len(bottom), 1); len(lines) > room {
 		lines = lines[len(lines)-room:]
 	}
+	// until the screen is full, blank lines keep the input at its bottom edge
+	if pad := m.height - m.rows - len(lines) - len(bottom); pad > 0 {
+		lines = append(make([]string, pad), lines...)
+	}
 	return strings.Join(append(lines, bottom...), "\n")
 }
 

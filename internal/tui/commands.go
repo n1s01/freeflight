@@ -440,7 +440,7 @@ func (m *model) switchTo(d string, resumed bool) tea.Cmd {
 		m.notice(err.Error(), "err")
 		return nil
 	}
-	m.clearNext = true
+	m.clearNext = clearTerminal
 	return nil
 }
 

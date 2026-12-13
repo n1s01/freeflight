@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
+	xansi "github.com/charmbracelet/x/ansi"
 )
 
 // The interface draws inline, as Claude Code and Qwen Code do: a block that is finished is printed once into the
@@ -14,8 +15,11 @@ import (
 // reply being written, a running command, the input) is redrawn. What changes the look of finished blocks (ctrl+o,
 // a new width, a theme) clears the terminal and prints them again.
 
-// clearTerminal clears the screen and the scrollback, then homes the cursor.
-const clearTerminal = "\x1b[H\x1b[2J\x1b[3J"
+// clearTerminal clears the screen and the scrollback, then homes the cursor; clearScreen leaves the scrollback.
+const (
+	clearTerminal = "\x1b[H\x1b[2J\x1b[3J"
+	clearScreen   = "\x1b[H\x1b[2J"
+)
 
 // printer hands text to the program to print above the live part. Commands of Bubble Tea run concurrently, so
 // tea.Println from two updates could land out of order; one goroutine sending everything keeps the order.
@@ -98,15 +102,21 @@ func (m *model) commit() {
 	if !m.sized || m.quitting {
 		return
 	}
-	if out := m.take(false); len(out) > 0 || m.clearNext {
+	if out := m.take(false); len(out) > 0 || m.clearNext != "" {
 		m.commitText(out)
 	}
 }
 
 func (m *model) commitText(out []string) {
 	text := strings.Join(out, "\n")
-	if m.clearNext {
-		text, m.clearNext = clearTerminal+text, false
+	if m.clearNext != "" {
+		text, m.clearNext, m.rows = m.clearNext+text, "", 0
+	}
+	if m.rows < m.height {
+		w := max(m.width, 1)
+		for _, l := range out {
+			m.rows += max(1, (xansi.StringWidth(l)+w-1)/w)
+		}
 	}
 	m.pr.print(text)
 }
@@ -188,5 +198,5 @@ func (m *model) redraw() {
 	if len(t.blocks) > 0 && t.blocks[0].kind == bBanner {
 		t.blocks[0].text = m.bannerText()
 	}
-	t.flushed, t.printed, m.clearNext = 0, false, true
+	t.flushed, t.printed, m.clearNext = 0, false, clearTerminal
 }

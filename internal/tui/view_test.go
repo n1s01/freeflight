@@ -77,6 +77,9 @@ func newTestModel(t *testing.T) *model {
 		t.Fatal(err)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 90, Height: 30})
+	m.pr.log = nil
+	m.redraw() // as at the start: a clear screen
+	m.commit()
 	return m
 }
 
@@ -139,8 +142,13 @@ func screen(m *model) []string {
 func TestScreenKeepsTheInputAtTheBottom(t *testing.T) {
 	m := newTestModel(t)
 	lines := screen(m)
+	// a fresh screen: the banner printed at the top, the live part filling the rest down to the bottom edge
+	if len(lines) != 30 {
+		t.Fatalf("%d lines on a 30-line screen", len(lines))
+	}
+	run(t, m, "list them")
 	if live := strings.Count(m.View(), "\n") + 1; live > 8 {
-		t.Fatalf("the live part takes %d lines; the rest belongs to the scrollback", live)
+		t.Fatalf("with the screen full the live part takes %d lines; the rest belongs to the scrollback", live)
 	}
 	if !strings.HasPrefix(lines[len(lines)-3], "❯ ") || !strings.HasPrefix(lines[len(lines)-2], "───") ||
 		!strings.Contains(lines[len(lines)-1], "? for shortcuts") {
