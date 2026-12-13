@@ -57,7 +57,6 @@ var commandList = []cmdInfo{
 	{"/doctor", "Check the installation (no API calls)"},
 	{"/thinking", "Show reasoning summaries: titles, full or off"},
 	{"/theme", "dark, light or auto"},
-	{"/mouse", "Mouse wheel scrolling on or off (off: the terminal selects text)"},
 	{"/exit", "Leave (also /quit, ctrl+d)"},
 }
 
@@ -66,8 +65,7 @@ var aliases = map[string]string{"/quit": "/exit", "/new": "/clear", "/branch": "
 	"/connect": "/login", "/stats": "/cost"}
 
 var busyOK = map[string]bool{"/help": true, "/status": true, "/cost": true, "/usage": true, "/thinking": true,
-	"/theme": true, "/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true,
-	"/mouse": true}
+	"/theme": true, "/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true}
 
 func commandInfo(name string) (cmdInfo, bool) {
 	for _, c := range commandList {
@@ -222,9 +220,7 @@ func (m *model) command(name, arg string) tea.Cmd {
 			return nil
 		}
 		m.tr.thinking = arg
-		for _, b := range m.tr.blocks {
-			b.dirty = true
-		}
+		m.redraw()
 		_ = session.SaveSetting("thinking", arg)
 		m.info(s.Dim.Render("Reasoning summaries: " + arg))
 	case "/theme":
@@ -242,22 +238,8 @@ func (m *model) command(name, arg string) tea.Cmd {
 		_ = session.SaveSetting("theme", v)
 		m.s = ui.NewStyles(ui.Detect(v), nil)
 		m.tr.s = m.s
-		for _, b := range m.tr.blocks {
-			b.dirty = true
-		}
-		if m.tr.blocks[0].kind == bBanner {
-			m.tr.blocks[0].text = m.bannerText()
-		}
+		m.redraw()
 		m.info(m.s.Dim.Render("Theme: " + arg))
-	case "/mouse":
-		m.mouse = !m.mouse
-		_ = session.SaveSetting("mouse", m.mouse)
-		if m.mouse {
-			m.info(s.Dim.Render("Mouse on: the wheel scrolls. Hold Option (iTerm) or fn (Terminal) to select text."))
-			return tea.EnableMouseCellMotion
-		}
-		m.info(s.Dim.Render("Mouse off: the terminal selects text; pgup/pgdn scroll."))
-		return tea.DisableMouse
 	case "/skills":
 		trusted := m.a.Cfg["project_instructions"] != false
 		var rows [][2]string
@@ -458,7 +440,8 @@ func (m *model) switchTo(d string, resumed bool) tea.Cmd {
 		m.notice(err.Error(), "err")
 		return nil
 	}
-	return tea.ClearScreen
+	m.clearNext = true
+	return nil
 }
 
 // selfCommand runs one of Freeflight's own subcommands (a sign-in) with the terminal handed over to it.
@@ -733,7 +716,6 @@ func (m *model) shell(text string) tea.Cmd {
 
 func (m *model) shellDone(msg shellMsg) tea.Cmd {
 	m.tr.add(&block{kind: bShell, args: M{"command": msg.command}, result: msg.output, rc: msg.rc})
-	m.scroll = 0
 	if !msg.share {
 		return nil
 	}

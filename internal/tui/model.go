@@ -1,6 +1,6 @@
-// Package tui is the interactive interface, on Bubble Tea: the conversation fills the screen and scrolls, the
-// input stays pinned at the bottom between two rules, the status line sits above it and the footer below. When
-// the session ends the conversation is printed to the terminal's scrollback, so nothing is lost with the screen.
+// Package tui is the interactive interface, on Bubble Tea, drawn inline: finished blocks of the conversation go to
+// the terminal's scrollback (scrollback.go), and under them the live part is redrawn: what is still changing, the
+// status line, the input between two rules and the footer.
 package tui
 
 import (
@@ -54,8 +54,9 @@ type (
 		took            time.Duration
 		commit          string
 	}
-	tickMsg  struct{}
-	shellMsg struct {
+	tickMsg   struct{}
+	resizeMsg int
+	shellMsg  struct {
 		command, output string
 		rc              int
 		share           bool
@@ -91,8 +92,10 @@ type model struct {
 	program *tea.Program
 
 	width, height int
-	scroll        int // lines up from the bottom; 0 follows the conversation
-	seen          int // lines the conversation had when it was last drawn
+	pr            *printer
+	sized         bool // the terminal's size is known, so blocks can be printed at its width
+	clearNext     bool // clear the terminal before the next print
+	resizes       int  // the last resize, so that only the last of a burst redraws
 	busy          bool
 	t0            time.Time
 	foot          footer
@@ -107,7 +110,6 @@ type model struct {
 	menuAt        int
 	menuShut      string // the input the menu was closed for (Esc)
 	files         []string
-	mouse         bool
 	work          string // something other than a turn under way: compacting
 }
 
@@ -137,17 +139,14 @@ func footOf(a *agent.Agent) footer {
 
 func (m *model) info(text string) {
 	m.tr.add(&block{kind: bInfo, text: text})
-	m.scroll = 0
 }
 
 func (m *model) notice(text, style string) {
 	m.tr.add(&block{kind: bNotice, text: text, style: style})
-	m.scroll = 0
 }
 
 func (m *model) echo(text string) {
 	m.tr.add(&block{kind: bUser, text: text})
-	m.scroll = 0
 }
 
 // open makes d the session shown: its agent, snapshots and, when resumed, its conversation so far.
@@ -173,7 +172,7 @@ func (m *model) open(d string, resumed bool, overrides M) error {
 	}
 	m.tr = &transcript{s: m.s, thinking: thinking}
 	m.foot = footOf(a)
-	m.replies, m.titled, m.scroll = nil, false, 0
+	m.replies, m.titled = nil, false
 	m.tr.add(&block{kind: bBanner, text: m.bannerText()})
 	if resumed {
 		m.replay()
@@ -209,7 +208,7 @@ func (m *model) bannerText() string {
 	if cfg["project_instructions"] == false && len(session.ProjectFiles(m.cwd)) > 0 {
 		lines = append(lines, m.s.Warn.Render("⚠ Not trusted: AGENTS.md and project skills are left out"))
 	}
-	return banner(m.s, version.Version, lines, max(m.width, 80))
+	return banner(m.s, version.Version, lines, max(m.width, 40))
 }
 
 // replay draws the end of a resumed conversation as it looked live.
@@ -311,35 +310,53 @@ func (m *model) listFiles() tea.Cmd {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.update(msg)
+	m.commit()
+	return m, cmd
+}
+
+func (m *model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		widthChanged := m.sized && msg.Width != m.width
+		m.width, m.height, m.sized = msg.Width, msg.Height, true
 		m.in.SetWidth(max(msg.Width-4, 10))
-		if len(m.tr.blocks) > 0 && m.tr.blocks[0].kind == bBanner {
+		if len(m.tr.blocks) > 0 && m.tr.blocks[0].kind == bBanner && m.tr.flushed == 0 {
 			m.tr.blocks[0].text, m.tr.blocks[0].dirty = m.bannerText(), true
 		}
-		return m, nil
+		if !widthChanged {
+			return nil
+		}
+		// what is in the scrollback was wrapped for the old width: print it again once the resizing stops
+		m.resizes++
+		n := m.resizes
+		return tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return resizeMsg(n) })
+	case resizeMsg:
+		if int(msg) == m.resizes {
+			m.redraw()
+		}
+		return nil
 	case tickMsg:
 		if !m.busy && m.work == "" {
-			return m, nil
+			return nil
 		}
 		m.tr.frame++
-		return m, tick()
+		return tick()
 	case eventMsg:
 		m.foot = msg.foot
 		m.tr.event(&m.act, msg.kind, msg.data)
-		return m, nil
+		return nil
 	case turnMsg:
-		return m, m.turnEnded(msg)
+		return m.turnEnded(msg)
 	case submitMsg:
-		return m, m.send(string(msg))
+		return m.send(string(msg))
 	case shellMsg:
-		return m, m.shellDone(msg)
+		return m.shellDone(msg)
 	case filesMsg:
 		m.files = msg
-		return m, nil
+		return nil
 	case titleMsg:
-		return m, nil
+		return nil
 	case compactMsg:
 		m.work = ""
 		m.foot = footOf(m.a)
@@ -348,17 +365,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if !msg.done {
 			m.notice("Nothing was compacted.", "dim")
 		}
-		return m, nil
+		return nil
 	case outputMsg:
 		m.info(m.s.Dim.Render(strings.TrimRight(msg.text, "\n")))
-		return m, nil
+		return nil
 	case usageMsg:
 		if msg.err != nil {
 			m.notice("Usage is unavailable: "+msg.err.Error(), "err")
 		} else {
 			m.info(table(m.s, msg.rows))
 		}
-		return m, nil
+		return nil
 	case execMsg:
 		if msg.err != nil {
 			m.notice(fmt.Sprintf("%s failed: %v", msg.what, msg.err), "err")
@@ -369,25 +386,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "sign-in":
 			m.foot = footOf(m.a)
 		}
-		return m, nil
-	case tea.MouseMsg:
-		switch msg.Button {
-		case tea.MouseButtonWheelUp:
-			m.scrollBy(3)
-		case tea.MouseButtonWheelDown:
-			m.scrollBy(-3)
-		}
-		return m, nil
+		return nil
 	case tea.KeyMsg:
-		return m, m.key(msg)
+		return m.key(msg)
 	}
 	var cmd tea.Cmd
 	m.in, cmd = m.in.Update(msg)
-	return m, cmd
-}
-
-func (m *model) scrollBy(n int) {
-	m.scroll = max(m.scroll+n, 0)
+	return cmd
 }
 
 func (m *model) key(msg tea.KeyMsg) tea.Cmd {
@@ -434,8 +439,6 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			m.help = false
 		case m.busy:
 			m.a.Cancel()
-		case m.scroll > 0:
-			m.scroll = 0
 		case m.in.Value() != "":
 			m.in.Reset()
 			m.resize()
@@ -443,17 +446,13 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "ctrl+o":
 		m.tr.expanded = !m.tr.expanded
+		m.redraw()
 		return nil
 	case "ctrl+l":
-		return tea.ClearScreen
+		m.redraw()
+		return nil
 	case "shift+tab":
 		m.cycleEffort()
-		return nil
-	case "pgup", "shift+up":
-		m.scrollBy(max(m.height/2, 3))
-		return nil
-	case "pgdown", "shift+down":
-		m.scrollBy(-max(m.height/2, 3))
 		return nil
 	case "?":
 		if m.in.Value() == "" {
@@ -514,7 +513,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		m.in.Reset()
 		m.resize()
-		m.help, m.menuAt, m.scroll = false, 0, 0
+		m.help, m.menuAt = false, 0
 		if len(m.history) == 0 || m.history[len(m.history)-1] != text {
 			m.history = append(m.history, text)
 		}
@@ -561,9 +560,19 @@ func (m *model) cycleEffort() {
 	m.saveSessionConfig(M{"reasoning_effort": levels[at%len(levels)]})
 }
 
+// quit prints what is left of the conversation and then ends the program, in that order, through the printer.
 func (m *model) quit() tea.Cmd {
+	if m.sized {
+		if out := m.take(true); len(out) > 0 || m.clearNext {
+			m.commitText(out)
+		}
+	}
 	m.quitting = true
-	return tea.Quit
+	if m.pr.p == nil {
+		return tea.Quit
+	}
+	m.pr.push(printItem{quit: true})
+	return nil
 }
 
 // send handles what the person typed: a command, a shell command, or a message to the model.
@@ -682,26 +691,23 @@ func (m *model) turnEnded(msg turnMsg) tea.Cmd {
 func Run(o Options) int {
 	settings := session.LoadSettings()
 	s := ui.NewStyles(ui.Detect(settings["theme"]), lipgloss.NewRenderer(os.Stdout))
-	m := &model{opts: o, s: s, width: 100, height: 30, mouse: settings["mouse"] != false}
+	m := &model{opts: o, s: s, width: 100, height: 30, pr: newPrinter()}
 	m.in = newInput(s)
 	if err := m.open(o.Dir, o.Resumed, o.Overrides); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithOutput(os.Stdout)}
-	if m.mouse {
-		opts = append(opts, tea.WithMouseCellMotion())
-	}
-	p := tea.NewProgram(m, opts...)
-	m.program = p
+	p := tea.NewProgram(m, tea.WithOutput(os.Stdout))
+	m.program, m.pr.p = p, p
 	m.observe(p)
+	done := make(chan struct{})
+	go m.pr.run(done)
 	_, err := p.Run()
+	close(done)
+	m.pr.leftover()
 	if m.busy {
 		m.a.Cancel()
 	}
-	// The screen is gone: the conversation goes to the scrollback, where the terminal keeps it.
-	m.tr.expanded = false
-	fmt.Println(strings.Join(m.tr.lines(max(m.width, 40)), "\n"))
 	fmt.Println(m.s.Dim.Render("\nResume this session with: freeflight --resume " + filepath.Base(m.dir)))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

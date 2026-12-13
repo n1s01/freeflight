@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -70,7 +71,7 @@ func newTestModel(t *testing.T) *model {
 		t.Fatal(err)
 	}
 	s := ui.NewStyles(ui.Palettes["dark"], nil)
-	m := &model{opts: Options{Cwd: cwd}, s: s, width: 90, height: 30}
+	m := &model{opts: Options{Cwd: cwd}, s: s, width: 90, height: 30, pr: newPrinter()}
 	m.in = newInput(s)
 	if err := m.open(d, false, nil); err != nil {
 		t.Fatal(err)
@@ -114,8 +115,21 @@ func drain(cmd tea.Cmd) []tea.Msg {
 	}
 }
 
+// scrollback is what the terminal keeps above the live part: the printed blocks since it was last cleared.
+func scrollback(m *model) []string {
+	var hist []string
+	for _, p := range m.pr.log {
+		if i := strings.LastIndex(p, clearTerminal); i >= 0 {
+			hist, p = nil, p[i+len(clearTerminal):]
+		}
+		hist = append(hist, strings.Split(p, "\n")...)
+	}
+	return hist
+}
+
+// screen is the terminal as a whole: the scrollback, then the live part.
 func screen(m *model) []string {
-	lines := strings.Split(m.View(), "\n")
+	lines := append(scrollback(m), strings.Split(m.View(), "\n")...)
 	for i := range lines {
 		lines[i] = xansi.Strip(lines[i])
 	}
@@ -125,8 +139,8 @@ func screen(m *model) []string {
 func TestScreenKeepsTheInputAtTheBottom(t *testing.T) {
 	m := newTestModel(t)
 	lines := screen(m)
-	if len(lines) != 30 {
-		t.Fatalf("%d lines, want the whole screen", len(lines))
+	if live := strings.Count(m.View(), "\n") + 1; live > 8 {
+		t.Fatalf("the live part takes %d lines; the rest belongs to the scrollback", live)
 	}
 	if !strings.HasPrefix(lines[len(lines)-3], "❯ ") || !strings.HasPrefix(lines[len(lines)-2], "───") ||
 		!strings.Contains(lines[len(lines)-1], "? for shortcuts") {
@@ -162,7 +176,7 @@ func TestSlashMenuCompletesCommands(t *testing.T) {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
 	text := strings.Join(screen(m), "\n")
-	if !strings.Contains(text, "/model") || !strings.Contains(text, "/mouse") {
+	if !strings.Contains(text, "/model") || !strings.Contains(text, "/memory") {
 		t.Fatalf("menu:\n%s", text)
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyTab})
@@ -219,5 +233,87 @@ func TestUsageShowsTheOpenCodeAllowance(t *testing.T) {
 	text := strings.Join(screen(m), "\n")
 	if !strings.Contains(text, "5-hour") || !strings.Contains(text, "42% used") {
 		t.Fatalf("screen:\n%s", text)
+	}
+}
+
+func TestFinishedBlocksGoToTheScrollback(t *testing.T) {
+	m := newTestModel(t)
+	run(t, m, "list them")
+	hist := xansi.Strip(strings.Join(scrollback(m), "\n"))
+	for _, want := range []string{"Freeflight", "> list them", "⏺ Bash(printf", "⏺ Here is a list:"} {
+		if !strings.Contains(hist, want) {
+			t.Fatalf("scrollback lacks %q:\n%s", want, hist)
+		}
+	}
+	if live := xansi.Strip(m.View()); strings.Contains(live, "Here is a list") || !strings.Contains(live, "❯ ") {
+		t.Fatalf("live part:\n%s", live)
+	}
+	if strings.Count(hist, "> list them") != 1 {
+		t.Fatal("a block was printed twice")
+	}
+}
+
+func TestRedrawClearsAndPrintsAgain(t *testing.T) {
+	m := newTestModel(t)
+	run(t, m, "list them")
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	last := m.pr.log[len(m.pr.log)-1]
+	if !strings.HasPrefix(last, clearTerminal) || !strings.Contains(xansi.Strip(last), "     f") {
+		t.Fatalf("ctrl+o did not print everything again, expanded:\n%q", last)
+	}
+	n := len(m.pr.log)
+	m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
+	m.Update(resizeMsg(m.resizes - 1))
+	if len(m.pr.log) != n {
+		t.Fatal("an outdated resize redrew")
+	}
+	m.Update(resizeMsg(m.resizes))
+	if len(m.pr.log) != n+1 || !strings.HasPrefix(m.pr.log[n], clearTerminal) {
+		t.Fatal("a new width did not redraw")
+	}
+	for _, l := range strings.Split(xansi.Strip(m.pr.log[n]), "\n") {
+		if xansi.StringWidth(l) > 70 {
+			t.Fatalf("line wider than the new width: %q", l)
+		}
+	}
+}
+
+func TestLongReplyFlowsIntoTheScrollback(t *testing.T) {
+	m := newTestModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	b := m.tr.add(&block{kind: bText, open: true})
+	for i := 0; i < 12; i++ {
+		b.text += fmt.Sprintf("paragraph %d\n\n", i)
+		m.Update(eventMsg{kind: "noop"})
+	}
+	b.text += "still writ"
+	m.Update(eventMsg{kind: "noop"})
+	hist := xansi.Strip(strings.Join(scrollback(m), "\n"))
+	if !strings.Contains(hist, "⏺ paragraph 0") || !b.cont || !b.open {
+		t.Fatalf("scrollback:\n%s", hist)
+	}
+	if live := strings.Count(m.View(), "\n") + 1; live > 12 {
+		t.Fatalf("live part of %d lines on a 12-line screen", live)
+	}
+	m.tr.closeOpen()
+	m.Update(eventMsg{kind: "noop"})
+	all := xansi.Strip(strings.Join(scrollback(m), "\n"))
+	if !strings.Contains(all, "  still writ") || strings.Count(all, "⏺") != 1 {
+		t.Fatalf("the rest of the reply:\n%s", all)
+	}
+	for i := 0; i < 12; i++ {
+		if n := len(regexp.MustCompile(fmt.Sprintf(`paragraph %d\b`, i)).FindAllString(all, -1)); n != 1 {
+			t.Fatalf("paragraph %d printed %d times:\n%s", i, n, all)
+		}
+	}
+}
+
+func TestQuitPrintsWhatIsLeft(t *testing.T) {
+	m := newTestModel(t)
+	m.tr.add(&block{kind: bText, text: "half a reply", open: true})
+	m.Update(eventMsg{kind: "noop"})
+	m.quit()
+	if !strings.Contains(xansi.Strip(strings.Join(scrollback(m), "\n")), "half a reply") || m.View() != "" {
+		t.Fatal("quitting lost the live part")
 	}
 }

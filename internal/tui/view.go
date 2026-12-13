@@ -94,25 +94,12 @@ func (m *model) View() string {
 	}
 	w := max(m.width, 30)
 	bottom := m.bottom(w)
-	room := max(m.height-len(bottom), 1)
-	lines := m.tr.lines(w)
-	total := len(lines)
-	if m.scroll > 0 && total > m.seen {
-		m.scroll += total - m.seen // what came while scrolled up does not move what is being read
+	lines := m.liveLines(w)
+	// the terminal cannot scroll into a live part taller than the screen, so its top waits for the scrollback
+	if room := max(m.height-len(bottom), 1); len(lines) > room {
+		lines = lines[len(lines)-room:]
 	}
-	m.seen = total
-	m.scroll = min(m.scroll, max(total-room, 0))
-	end := total - m.scroll
-	start := max(end-room, 0)
-	view := lines[start:end]
-	if pad := room - len(view); pad > 0 {
-		view = append(view, make([]string, pad)...)
-	}
-	if m.scroll > 0 {
-		hint := m.s.Accent.Render(fmt.Sprintf(" ↓ %d more lines · pgdn or esc ", m.scroll))
-		view[len(view)-1] = strings.Repeat(" ", max(w-xansi.StringWidth(hint), 0)) + hint
-	}
-	return strings.Join(append(view, bottom...), "\n")
+	return strings.Join(append(lines, bottom...), "\n")
 }
 
 // bottom is everything under the conversation, as lines.
@@ -259,7 +246,7 @@ var shortcutRows = [][2][2]string{
 	{{"! for bash mode", ""}, {"ctrl+o to expand details", ""}},
 	{{"/ for commands", ""}, {"shift+tab to change effort", ""}},
 	{{"@ for file paths", ""}, {"alt+enter or \\⏎ for a new line", ""}},
-	{{"esc to interrupt", ""}, {"pgup/pgdn or wheel to scroll", ""}},
+	{{"esc to interrupt", ""}, {"ctrl+l to redraw", ""}},
 	{{"ctrl+c twice to exit", ""}, {"↑↓ for history", ""}},
 }
 

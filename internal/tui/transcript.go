@@ -51,7 +51,8 @@ type block struct {
 	done    bool
 	output  string // file the running command writes to
 	started time.Time
-	rc      int // shell
+	rc      int  // shell
+	cont    bool // text: the rest of a reply whose first part is already in the scrollback
 
 	width int
 	exp   bool
@@ -67,7 +68,9 @@ type transcript struct {
 	s        ui.Styles
 	expanded bool // ctrl+o: thinking, every command's whole output
 	thinking string
-	frame    int // running tools blink with it
+	frame    int  // running tools blink with it
+	flushed  int  // blocks already printed into the terminal's scrollback
+	printed  bool // anything printed since the terminal was last cleared
 }
 
 func (t *transcript) add(b *block) *block {
@@ -107,8 +110,8 @@ func (t *transcript) closeOpen() {
 
 // dropOpen takes back what a failed attempt had streamed: the retry streams the whole reply again.
 func (t *transcript) dropOpen() {
-	kept := t.blocks[:0]
-	for _, b := range t.blocks {
+	kept := t.blocks[:t.flushed]
+	for _, b := range t.blocks[t.flushed:] {
 		if !b.open {
 			kept = append(kept, b)
 		}
@@ -248,6 +251,9 @@ func (t *transcript) draw(b *block, width int) []string {
 		return out
 	case bText:
 		md := t.markdown(b, width)
+		if b.cont {
+			return indent("  ", "  ", md)
+		}
 		return indent(s.Bold.Render(dot), "  ", md)
 	case bThinking:
 		if !t.expanded && t.thinking != "full" {

@@ -53,7 +53,9 @@ Every setting is in [config.md](config.md).
 
 ## In a session
 
-The conversation scrolls up: your messages, the model's replies as rendered Markdown, a run of commands as one line
+The interface draws inline, in the terminal's own scrollback: once a block is finished it is printed there, and only
+what still changes (the reply being written, a running command) and the input under it are redrawn. Scroll, select
+and search the conversation as you would any other output. It holds your messages, the model's replies as rendered Markdown, a run of commands as one line
 ("Read 2 files, ran 3 shell commands"), and a line whenever the model edits its own context. A command that failed
 stays under that line with how it ended and the end of its output; Ctrl-O shows every command with all of its output.
 While the model works, a line above the input names the command that is running and for how long. Below sit the
@@ -67,17 +69,15 @@ input and a footer with the model, context use and cost.
 | Ctrl-R | search what you sent (also while the model works); the pick goes in the input |
 | Ctrl-F | find words in the conversation: Enter or `n` older, `N` newer, Esc closes |
 | Alt-↑, Alt-↓ (Ctrl-↑, Ctrl-↓) | go to your previous or next message in the conversation |
-| End | back to the newest, after scrolling |
 | Alt-P | switch model |
-| Ctrl-L | draw the screen again |
+| Ctrl-L | clear the terminal and print the conversation again |
 | Alt+Enter, Ctrl-J | new line (Shift+Enter too, in terminals that tell it apart) |
 | Ctrl-G, Ctrl-X Ctrl-E | write the message in `$VISUAL` or `$EDITOR`; what is saved comes back to send |
 | Ctrl-Z | suspend to the shell; `fg` brings it back |
 | Esc, Ctrl-C | stop the turn (the model call and the running command); the model keeps what it had written |
 | Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
 | Ctrl-V | paste an image (or drag an image file in) |
-| Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again |
-| PgUp, PgDn | scroll the conversation |
+| Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again; the conversation is printed again |
 | Ctrl-D | quit; the conversation stays in the terminal's scrollback (while the model works, a second Ctrl-D) |
 | `?` | list the shortcuts |
 
@@ -98,7 +98,6 @@ sharing.
 | `/copy` | copy the model's last reply as Markdown; `/copy N` the Nth from the end, `/copy code` a code block |
 | `/fork` (or `/branch`) | go on in a copy of this session; it stays as it was (`--resume ID --fork` from the shell) |
 | `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
-| `/mouse` | leave selection and scrolling to the terminal, or take them back (`mouse` in config) |
 | `/export` | save the session as a self-contained web page |
 | `/status` | model, credentials, context, token use, MCP servers and skills |
 | `/usage` | OpenCode Go: the 5-hour, weekly and monthly allowance and, with a sign-in, spend against the workspace's budgets; ChatGPT: the usage page |
