@@ -66,7 +66,8 @@ var aliases = map[string]string{"/quit": "/exit", "/new": "/clear", "/branch": "
 	"/connect": "/login", "/stats": "/cost"}
 
 var busyOK = map[string]bool{"/help": true, "/status": true, "/cost": true, "/usage": true, "/thinking": true,
-	"/theme": true, "/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true, "/mouse": true}
+	"/theme": true, "/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true,
+	"/mouse": true}
 
 func commandInfo(name string) (cmdInfo, bool) {
 	for _, c := range commandList {
