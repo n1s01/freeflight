@@ -2064,3 +2064,15 @@ func (a *Agent) Trace() *Trace { return a.trace }
 
 // TranscriptSHA is the hash of the transcript.json this agent last wrote or read.
 func (a *Agent) TranscriptSHA() string { return a.transcriptSHA }
+
+// OneShot sends one user message in a fresh context and returns the reply; ok is false when the call failed or the
+// model called a tool. For small side calls (a session's title): nothing is kept.
+func (a *Agent) OneShot(text string) (string, bool) {
+	a.Items = []M{a.Provider.User([]M{{"type": "input_text", "text": text}})}
+	resp, err := a.callModel()
+	if err != nil {
+		return "", false
+	}
+	_, calls, reply := a.Provider.Digest(resp, false)
+	return reply, len(calls) == 0
+}
