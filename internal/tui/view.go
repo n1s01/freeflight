@@ -94,6 +94,9 @@ func (m *model) View() string {
 	}
 	w := max(m.width, 30)
 	bottom := m.bottom(w)
+	if m.full {
+		return m.fullView(w, bottom)
+	}
 	lines := m.liveLines(w)
 	// the terminal cannot scroll into a live part taller than the screen, so its top waits for the scrollback
 	if room := max(m.height-len(bottom), 1); len(lines) > room {
@@ -221,6 +224,8 @@ func (m *model) footer(w int) string {
 	left := "  ? for shortcuts"
 	if !m.quitArm.IsZero() && time.Since(m.quitArm) < 2*time.Second {
 		left = "  Press Ctrl-C again to exit"
+	} else if m.flash != "" && time.Since(m.flashAt) < 3*time.Second {
+		left = "  " + m.flash
 	} else if m.tr.expanded {
 		left = "  ctrl+o to collapse"
 	}
@@ -250,7 +255,8 @@ var shortcutRows = [][2][2]string{
 	{{"! for bash mode", ""}, {"ctrl+o to expand details", ""}},
 	{{"/ for commands", ""}, {"shift+tab to change effort", ""}},
 	{{"@ for file paths", ""}, {"alt+enter or \\⏎ for a new line", ""}},
-	{{"esc to interrupt", ""}, {"ctrl+l to redraw", ""}},
+	{{"esc to interrupt", ""}, {"wheel or pgup/pgdn to scroll", ""}},
+	{{"drag to select and copy", ""}, {"ctrl+l to redraw", ""}},
 	{{"ctrl+c twice to exit", ""}, {"↑↓ for history", ""}},
 }
 

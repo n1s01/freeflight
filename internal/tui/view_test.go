@@ -325,3 +325,98 @@ func TestQuitPrintsWhatIsLeft(t *testing.T) {
 		t.Fatal("quitting lost the live part")
 	}
 }
+
+func newFullModel(t *testing.T) *model {
+	m := newTestModel(t)
+	clipboard = io.Discard
+	m.full, m.pr.log = true, nil
+	return m
+}
+
+func TestFullscreenKeepsTheInputFixedWhileTheConversationScrolls(t *testing.T) {
+	m := newFullModel(t)
+	run(t, m, "list them")
+	for i := 0; i < 30; i++ {
+		m.info(fmt.Sprintf("line %02d", i))
+	}
+	before := screen(m)
+	if len(before) != 30 || len(m.pr.log) != 0 {
+		t.Fatalf("%d lines, %d printed: fullscreen draws everything itself", len(before), len(m.pr.log))
+	}
+	bottom := strings.Join(before[len(before)-4:], "\n")
+	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+	after := screen(m)
+	if strings.Join(after[len(after)-4:], "\n") != bottom {
+		t.Fatalf("the input moved:\n%s", strings.Join(after, "\n"))
+	}
+	if after[0] == before[0] || !strings.Contains(strings.Join(after, "\n"), "6 more lines") {
+		t.Fatalf("the wheel did not scroll:\n%s", strings.Join(after, "\n"))
+	}
+	m.info("new while scrolled up")
+	if !strings.Contains(strings.Join(screen(m), "\n"), "more lines") || m.scroll == 0 {
+		t.Fatal("new output pulled the view down while reading")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.scroll != 0 || !strings.Contains(strings.Join(screen(m), "\n"), "new while scrolled up") {
+		t.Fatal("esc did not go back to the newest")
+	}
+}
+
+func TestDragSelectsAndCopies(t *testing.T) {
+	m := newFullModel(t)
+	m.info("alpha beta\ngamma delta")
+	lines := screen(m)
+	row := -1
+	for i, l := range lines {
+		if strings.Contains(l, "alpha beta") {
+			row = i
+		}
+	}
+	if row < 0 {
+		t.Fatalf("no line to select:\n%s", strings.Join(lines, "\n"))
+	}
+	col := xansi.StringWidth(lines[row][:strings.Index(lines[row], "beta")]) // cells, not bytes
+	m.Update(tea.MouseMsg{X: col, Y: row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m.Update(tea.MouseMsg{X: 9, Y: row + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionMotion})
+	m.View()
+	if got := m.selected(); got != "beta\n     gamma" {
+		t.Fatalf("selected %q", got)
+	}
+	if !strings.Contains(m.View(), "\x1b[7m") {
+		t.Fatal("the selection is not shown")
+	}
+	m.Update(tea.MouseMsg{X: 9, Y: row + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease})
+	if !strings.Contains(strings.Join(screen(m), "\n"), "Copied 15 characters") {
+		t.Fatalf("no copy notice:\n%s", strings.Join(screen(m), "\n"))
+	}
+}
+
+func TestResumeGoesBackToAnEarlierConversation(t *testing.T) {
+	m := newFullModel(t)
+	run(t, m, "list them")
+	first := m.dir
+	run(t, m, "/clear")
+	if m.dir == first {
+		t.Fatal("/clear kept the session")
+	}
+	if text := strings.Join(screen(m), "\n"); !strings.Contains(text, "1 earlier conversation here · /resume") {
+		t.Fatalf("no hint in the banner:\n%s", text)
+	}
+	run(t, m, "/resume")
+	if m.picker == nil || !strings.Contains(strings.Join(screen(m), "\n"), "list them") {
+		t.Fatalf("no list:\n%s", strings.Join(screen(m), "\n"))
+	}
+	for _, msg := range drain(m.key(tea.KeyMsg{Type: tea.KeyEnter})) {
+		m.Update(msg)
+	}
+	text := strings.Join(screen(m), "\n")
+	if m.dir != first || !strings.Contains(text, "> list them") || !strings.Contains(text, "Here is a list") {
+		t.Fatalf("not resumed (%s):\n%s", m.dir, text)
+	}
+	// the conversation left by /clear has no message, so it is not offered
+	run(t, m, "/sessions all")
+	if m.picker != nil || !strings.Contains(strings.Join(screen(m), "\n"), "No earlier conversation yet.") {
+		t.Fatal("/sessions all offered an empty conversation")
+	}
+}

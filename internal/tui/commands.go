@@ -37,7 +37,7 @@ var commandList = []cmdInfo{
 	{"/context", "Show how full the context window is"},
 	{"/model", "Switch the model, at any connected provider"},
 	{"/effort", "Set the reasoning effort (shift+tab cycles it)"},
-	{"/resume", "Resume an earlier conversation in this folder"},
+	{"/resume", "Resume an earlier conversation: this folder's, or every one with /resume all (also /sessions)"},
 	{"/rewind", "Put the files back as they were before your last message (also /undo)"},
 	{"/diff", "File changes since your last message (/diff all, /diff PATH)"},
 	{"/cost", "Tokens and cost of this session"},
@@ -62,7 +62,7 @@ var commandList = []cmdInfo{
 
 // the words other tools use for these, so that habit does not end in "unknown command"; not in the menu
 var aliases = map[string]string{"/quit": "/exit", "/new": "/clear", "/branch": "/fork", "/undo": "/rewind",
-	"/connect": "/login", "/stats": "/cost"}
+	"/connect": "/login", "/stats": "/cost", "/sessions": "/resume", "/continue": "/resume"}
 
 var busyOK = map[string]bool{"/help": true, "/status": true, "/cost": true, "/usage": true, "/thinking": true,
 	"/theme": true, "/skills": true, "/diff": true, "/copy": true, "/exit": true, "/mcp": true, "/context": true}
@@ -283,18 +283,7 @@ func (m *model) command(name, arg string) tea.Cmd {
 		}
 		return m.switchTo(d, false)
 	case "/resume":
-		var others []session.Info
-		for _, in := range session.ForCwd(m.cwd, true) {
-			if in.Dir != m.dir {
-				others = append(others, in)
-			}
-		}
-		if len(others) == 0 {
-			m.info(s.Dim.Render("No other conversation in this folder."))
-			return nil
-		}
-		m.picker = newPicker("Resume a conversation", "", SessionRows(others), true)
-		m.picker.onPick = func(i int) tea.Cmd { return m.switchTo(others[i].Dir, true) }
+		return m.resume(arg)
 	case "/fork":
 		d, err := session.Fork(m.dir, nil)
 		if err != nil {
@@ -731,4 +720,58 @@ func (m *model) shellDone(msg shellMsg) tea.Cmd {
 	}
 	m.notice("The model sees this output "+later+" (!! runs without sharing)", "dim")
 	return nil
+}
+
+// resume offers the earlier conversations to go on with: this folder's, or every folder's with "all" (also when
+// this folder has none). Any other word starts the list filtered by it.
+func (m *model) resume(arg string) tea.Cmd {
+	all := arg == "all"
+	filter := ""
+	if !all {
+		filter = arg
+	}
+	others := m.otherSessions(all)
+	if len(others) == 0 && !all {
+		all, others = true, m.otherSessions(true)
+	}
+	if len(others) == 0 {
+		m.info(m.s.Dim.Render("No earlier conversation yet."))
+		return nil
+	}
+	title, sub := "Resume a conversation in this folder", "/resume all lists every folder's"
+	rows := SessionRows(others)
+	if all {
+		title, sub = "Resume a conversation", ""
+		home, _ := os.UserHomeDir()
+		for i, in := range others {
+			where := in.Cwd
+			if home != "" && strings.HasPrefix(where, home) {
+				where = "~" + where[len(home):]
+			}
+			rows[i][1] += " · " + where
+		}
+	}
+	m.picker = newPicker(title, sub, rows, true)
+	m.picker.filter = filter
+	m.picker.refilter()
+	m.picker.onPick = func(i int) tea.Cmd {
+		cmd := m.switchTo(others[i].Dir, true)
+		return tea.Batch(cmd, m.listFiles())
+	}
+	return nil
+}
+
+// otherSessions are the conversations other than the open one, the latest first.
+func (m *model) otherSessions(all bool) []session.Info {
+	list := session.ForCwd(m.cwd, true)
+	if all {
+		list = session.All()
+	}
+	var out []session.Info
+	for _, in := range list {
+		if in.Dir != m.dir {
+			out = append(out, in)
+		}
+	}
+	return out
 }

@@ -92,6 +92,15 @@ type model struct {
 	program *tea.Program
 
 	width, height int
+	full          bool // fullscreen (fullscreen.go); else inline (scrollback.go)
+	scroll        int  // fullscreen: lines up from the bottom; 0 follows the conversation
+	seen          int  // fullscreen: lines the conversation had when it was last drawn
+	pane          pane
+	sel           selection
+	flash         string // a short word in the footer: "Copied 12 characters"
+	earlier       int    // other conversations in this folder, for the banner's hint
+	resumed       bool
+	flashAt       time.Time
 	pr            *printer
 	sized         bool   // the terminal's size is known, so blocks can be printed at its width
 	clearNext     string // what to clear the terminal with before the next print: clearTerminal or clearScreen
@@ -165,7 +174,8 @@ func (m *model) open(d string, resumed bool, overrides M) error {
 		cwd = m.opts.Cwd
 	}
 	session.AttachHooks(a, d, cwd)
-	m.dir, m.cwd, m.a = d, cwd, a
+	m.dir, m.cwd, m.a, m.resumed = d, cwd, a, resumed
+	m.earlier = len(m.otherSessions(false))
 	m.snaps = snapshots.New(d, cwd)
 	thinking := jx.Str(session.LoadSettings(), "thinking")
 	if thinking == "" {
@@ -208,6 +218,14 @@ func (m *model) bannerText() string {
 	lines := []string{m.s.Dim.Render(what), m.s.Dim.Render(where)}
 	if cfg["project_instructions"] == false && len(session.ProjectFiles(m.cwd)) > 0 {
 		lines = append(lines, m.s.Warn.Render("⚠ Not trusted: AGENTS.md and project skills are left out"))
+	}
+	if n := m.earlier; n > 0 && !m.resumed {
+		word := "conversations"
+		if n == 1 {
+			word = "conversation"
+		}
+		lines = append(lines, "", m.s.Dim.Render(fmt.Sprintf("%d earlier %s here · ", n, word))+
+			m.s.Accent.Render("/resume")+m.s.Dim.Render(" to go on with one"))
 	}
 	return banner(m.s, version.Version, lines, max(m.width, 40))
 }
@@ -388,6 +406,13 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			m.foot = footOf(m.a)
 		}
 		return nil
+	case flashMsg:
+		return nil
+	case tea.MouseMsg:
+		if m.full {
+			return m.mouse(msg)
+		}
+		return nil
 	case tea.KeyMsg:
 		return m.key(msg)
 	}
@@ -440,6 +465,8 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			m.help = false
 		case m.busy:
 			m.a.Cancel()
+		case m.scroll > 0:
+			m.scroll = 0
 		case m.in.Value() != "":
 			m.in.Reset()
 			m.resize()
@@ -451,7 +478,20 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "ctrl+l":
 		m.redraw()
+		if m.full {
+			return tea.ClearScreen
+		}
 		return nil
+	case "pgup", "shift+up":
+		if m.full {
+			m.scrollBy(max(m.height/2, 3))
+			return nil
+		}
+	case "pgdown", "shift+down":
+		if m.full {
+			m.scrollBy(-max(m.height/2, 3))
+			return nil
+		}
 	case "shift+tab":
 		m.cycleEffort()
 		return nil
@@ -514,7 +554,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		m.in.Reset()
 		m.resize()
-		m.help, m.menuAt = false, 0
+		m.help, m.menuAt, m.scroll = false, 0, 0
 		if len(m.history) == 0 || m.history[len(m.history)-1] != text {
 			m.history = append(m.history, text)
 		}
@@ -563,6 +603,10 @@ func (m *model) cycleEffort() {
 
 // quit prints what is left of the conversation and then ends the program, in that order, through the printer.
 func (m *model) quit() tea.Cmd {
+	if m.full {
+		m.quitting = true
+		return tea.Quit
+	}
 	if m.sized {
 		if out := m.take(true); len(out) > 0 || m.clearNext != "" {
 			m.commitText(out)
@@ -692,15 +736,21 @@ func (m *model) turnEnded(msg turnMsg) tea.Cmd {
 func Run(o Options) int {
 	settings := session.LoadSettings()
 	s := ui.NewStyles(ui.Detect(settings["theme"]), lipgloss.NewRenderer(os.Stdout))
-	// starting on a clear screen puts the banner at the top and the input at the bottom, as Claude Code does; the
-	// scrollback above stays
-	m := &model{opts: o, s: s, width: 100, height: 30, pr: newPrinter(), clearNext: clearScreen}
+	m := &model{opts: o, s: s, width: 100, height: 30, pr: newPrinter(), full: settings["screen"] != "inline"}
+	if !m.full {
+		// starting on a clear screen puts the banner at the top and the input at the bottom; the scrollback stays
+		m.clearNext = clearScreen
+	}
 	m.in = newInput(s)
 	if err := m.open(o.Dir, o.Resumed, o.Overrides); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	p := tea.NewProgram(m, tea.WithOutput(os.Stdout))
+	opts := []tea.ProgramOption{tea.WithOutput(os.Stdout)}
+	if m.full {
+		opts = append(opts, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	}
+	p := tea.NewProgram(m, opts...)
 	m.program, m.pr.p = p, p
 	m.observe(p)
 	done := make(chan struct{})
@@ -710,6 +760,11 @@ func Run(o Options) int {
 	m.pr.leftover()
 	if m.busy {
 		m.a.Cancel()
+	}
+	if m.full {
+		// the screen is gone: the conversation goes to the scrollback, where the terminal keeps it
+		m.tr.expanded = false
+		fmt.Println(strings.Join(m.tr.lines(max(m.width, 40)), "\n"))
 	}
 	fmt.Println(m.s.Dim.Render("\nResume this session with: freeflight --resume " + filepath.Base(m.dir)))
 	if err != nil {

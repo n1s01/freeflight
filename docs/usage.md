@@ -53,9 +53,11 @@ Every setting is in [config.md](config.md).
 
 ## In a session
 
-The interface draws inline, in the terminal's own scrollback: once a block is finished it is printed there, and only
-what still changes (the reply being written, a running command) and the input under it are redrawn. Scroll, select
-and search the conversation as you would any other output. It holds your messages, the model's replies as rendered Markdown, a run of commands as one line
+The interface takes the whole terminal, as Claude Code's fullscreen mode does: the input stays fixed at the bottom
+and the conversation scrolls on its own above it (the wheel, PgUp/PgDn, Shift-↑/↓; Esc goes back to the newest).
+Drag over the conversation to select: the selection is copied when you let go. When the session ends the
+conversation is printed to the terminal's scrollback. With `"screen": "inline"` in config.json the interface draws in
+the scrollback instead, and the terminal scrolls and selects. It holds your messages, the model's replies as rendered Markdown, a run of commands as one line
 ("Read 2 files, ran 3 shell commands"), and a line whenever the model edits its own context. A command that failed
 stays under that line with how it ended and the end of its output; Ctrl-O shows every command with all of its output.
 While the model works, a line above the input names the command that is running and for how long. Below sit the
@@ -70,14 +72,16 @@ input and a footer with the model, context use and cost.
 | Ctrl-F | find words in the conversation: Enter or `n` older, `N` newer, Esc closes |
 | Alt-↑, Alt-↓ (Ctrl-↑, Ctrl-↓) | go to your previous or next message in the conversation |
 | Alt-P | switch model |
-| Ctrl-L | clear the terminal and print the conversation again |
+| Ctrl-L | draw the screen again |
+| Wheel, PgUp, PgDn, Shift-↑/↓ | scroll the conversation; Esc goes back to the newest |
+| Drag | select in the conversation; the selection is copied when you let go |
 | Alt+Enter, Ctrl-J | new line (Shift+Enter too, in terminals that tell it apart) |
 | Ctrl-G, Ctrl-X Ctrl-E | write the message in `$VISUAL` or `$EDITOR`; what is saved comes back to send |
 | Ctrl-Z | suspend to the shell; `fg` brings it back |
 | Esc, Ctrl-C | stop the turn (the model call and the running command); the model keeps what it had written |
 | Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
 | Ctrl-V | paste an image (or drag an image file in) |
-| Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again; the conversation is printed again |
+| Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again |
 | Ctrl-D | quit; the conversation stays in the terminal's scrollback (while the model works, a second Ctrl-D) |
 | `?` | list the shortcuts |
 
@@ -89,7 +93,7 @@ sharing.
 |---|---|
 | `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` searches every connected provider's models by provider and model name |
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
-| `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freeflight/trash`) |
+| `/resume` (or `/sessions`) | this folder's conversations; `/resume all` every folder's, `/resume WORDS` filtered; the banner says how many there are |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
 | `/context` | open the model's editable transcript in `$EDITOR` |
 | `/skills` | the skills this folder's sessions are told about |

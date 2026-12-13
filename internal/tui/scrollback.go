@@ -99,7 +99,7 @@ func finished(b *block) bool { return !b.open && !(b.kind == bTool && !b.done) }
 
 // commit prints the finished blocks at the top of the live part into the scrollback.
 func (m *model) commit() {
-	if !m.sized || m.quitting {
+	if m.full || !m.sized || m.quitting {
 		return
 	}
 	if out := m.take(false); len(out) > 0 || m.clearNext != "" {
@@ -189,7 +189,7 @@ func (m *model) liveLines(w int) []string {
 	return out
 }
 
-// redraw clears the terminal and prints every finished block again, as they now look.
+// redraw clears the terminal and prints every finished block again, as they now look (fullscreen: draws them anew).
 func (m *model) redraw() {
 	t := m.tr
 	for _, b := range t.blocks {
@@ -197,6 +197,9 @@ func (m *model) redraw() {
 	}
 	if len(t.blocks) > 0 && t.blocks[0].kind == bBanner {
 		t.blocks[0].text = m.bannerText()
+	}
+	if m.full {
+		return
 	}
 	t.flushed, t.printed, m.clearNext = 0, false, clearTerminal
 }
